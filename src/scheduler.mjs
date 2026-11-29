@@ -2,7 +2,8 @@
  * Which stage Neon assigns next, across every run: at most GLOBAL_LIMITS.activeJobs assignments in
  * total and GLOBAL_LIMITS.heavyJobs heavy ones (builds, tests, device work), on top of each run's own
  * maxConcurrency; runs take turns. Also the true reason a ready stage is waiting. This bounds only
- * what Neon assigns, not other agents the person runs.
+ * what Neon assigns, not other agents the person runs: a stopped stage the person resumes in its own
+ * terminal takes its seat back even when that goes over the limits.
  */
 import { nextActions } from './engine.mjs';
 
@@ -26,10 +27,15 @@ export const HEAVY_STAGES = new Set(['build', 'test', 'internal', 'monetization'
 export const isHeavy = (nodeId) => HEAVY_STAGES.has(nodeId);
 const LIVE_JOB_STATES = new Set(['launching', 'running', 'awaiting-report', 'uncertain']);
 export const reservesSlot = (job) => LIVE_JOB_STATES.has(job.state);
+// A stopped stage's job (blocked or failed, waiting for a report) keeps its state and record, so a late
+// report, cancel and retry still find it, but holds a seat only while its agent is mid-turn (working, or
+// at a permission prompt) in a terminal Neon has not closed (a screen blocker, src/cleanup.mjs).
+const MID_TURN = new Set(['working', 'blocked']);
+const holdsSeat = (job) => reservesSlot(job) && (job.state !== 'awaiting-report' || (MID_TURN.has(job.agentState) && !job.blocker && !job.terminalClosed));
 
 export function globalCounts(runs) {
   const assignments = runs.flatMap((run) => {
-    const reserved = new Map((run.jobs ?? []).filter(reservesSlot).map((job) => [job.nonce, job.nodeId]));
+    const reserved = new Map((run.jobs ?? []).filter(holdsSeat).map((job) => [job.nonce, job.nodeId]));
     for (const node of run.nodes) if (node.active) reserved.set(node.active.nonce, node.id);
     return [...reserved.values()];
   });

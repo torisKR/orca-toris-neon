@@ -6,7 +6,7 @@
 import { approveNode } from './engine.mjs';
 import { catalogNotice } from './catalog.mjs';
 import { milestoneText } from './milestones.mjs';
-import { moveAway, restoreAgent, usableAgain } from './fallback.mjs';
+import { moveAway, reassign, restoreAgent, usableAgain } from './fallback.mjs';
 
 /** Bounds so a run can never loop or spend without limit. Shown in the run card. */
 export const AUTONOMY_LIMITS = {
@@ -116,10 +116,11 @@ export function createSupervisor(ops) {
   const retry = async (run, action) => {
     const next = structuredClone(run);
     const node = next.nodes.find((item) => item.id === action.nodeId);
-    const before = node[action.field];
-    // Recorded on the stages and the run, each remembering its original agent (src/fallback.mjs).
+    const before = node[action.field], modelBefore = node.model;
+    // Recorded on the stages and the run, each remembering its original agent and any model id set aside (src/fallback.mjs).
     const moved = action.avoid ? moveAway(next, action.avoid, action.switchTo, { at: new Date(ops.now()).toISOString(), reason: action.reason }).filter((id) => id !== action.nodeId) : [];
-    if (action.switchTo) node[action.field] = action.switchTo;
+    if (action.switchTo) reassign(node, action.field, action.switchTo);
+    const dropped = modelBefore && !node.model ? ', 모델 ' + modelBefore + ' 해제(추론 강도 유지)' : '';
     if (action.extendRepairLoop) next.maxRepairLoops += 1;
     // The plugin's own budget (AUTONOMY_LIMITS) bounds these; the stage's attempt counter must
     // leave room for one more attempt so the engine accepts the retry.
@@ -140,10 +141,10 @@ export function createSupervisor(ops) {
     const agent = retried.nodes.find((item) => item.id === action.nodeId)[action.field];
     const streak = autonomy.streak?.[action.nodeId];
     autonomy.streak = { ...autonomy.streak, [action.nodeId]: { agent, field: action.field, count: streak?.agent === agent && streak.field === action.field ? streak.count + 1 : 1 } };
-    const note = action.nodeId + ': ' + (action.switchTo ? before + ' → ' + action.switchTo + ' 전환' : agent + ' 재시도');
+    const note = action.nodeId + ': ' + (action.switchTo ? before + ' → ' + action.switchTo + ' 전환' + dropped : agent + ' 재시도');
     autonomy.tried = [...(autonomy.tried ?? []), note].slice(-20);
     ops.appendEvent(retried, '자율 진행: ' + action.nodeId + ' 단계를 새로 시도합니다 (단계 ' + autonomy.retries[action.nodeId] + '/' + AUTONOMY_LIMITS.retriesPerStage +
-      ', 실행 ' + autonomy.total + '/' + AUTONOMY_LIMITS.retriesPerRun + (action.switchTo ? ', ' + before + ' → ' + action.switchTo : '') +
+      ', 실행 ' + autonomy.total + '/' + AUTONOMY_LIMITS.retriesPerRun + (action.switchTo ? ', ' + before + ' → ' + action.switchTo + dropped : '') +
       (action.extendRepairLoop ? ', 수정 루프 +1' : '') + '). 이유: ' + (action.reason || '이전 시도 실패').slice(0, 300) +
       (moved.length ? ' 남은 단계도 ' + action.switchTo + '로 진행합니다: ' + moved.join(', ') + '.' : ''), { nodeId: action.nodeId });
     return retried;

@@ -317,7 +317,7 @@ export function createRuntime({ orca, now = Date.now, receiptRoot = path.join(ho
     if (savedJob) savedJob.state = job.state;
     if (uncertain) node.launchUncertain = { nonce: job.nonce, at: nowIso(now), reason };
     replaceRun(run);
-    if (run.autonomous) schedulePump(); // the supervisor decides what happens next
+    schedulePump(); // its seat may be free now (src/scheduler.mjs); an autonomous run's supervisor decides what happens next
     return run;
   };
   // An agent on a screen no prompt answers (src/agentscreen.mjs): nothing more is typed, its terminal
@@ -1219,7 +1219,7 @@ export function createRuntime({ orca, now = Date.now, receiptRoot = path.join(ho
       let run = getRun(input.runId);
       if (run.status === 'completed' || (run.status === 'cancelled' && !activeJobs(run).length && !(run.stopFailures || []).length)) return clone(run);
       run = replaceRun(cancelRun(run, { now: now(), reason: '사용자가 실행을 취소했습니다.' })); // no new stage from here on
-      return clone(await closeCancel(run)); // the intent is durable before any terminal closes (src/cancel.mjs)
+      try { run = await closeCancel(run); } finally { schedulePump(); } return clone(run); // durable first (src/cancel.mjs); its seats go to the next run
     }),
     'jobs.releaseUncertain': (input = {}) => queue(async () => { // a person confirmed no agent runs for it (src/slotrelease.mjs)
       const { run, message, nodeId } = releaseUncertainJob(getRun(input.runId), { ...input, at: nowIso(now) });

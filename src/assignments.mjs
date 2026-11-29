@@ -12,6 +12,13 @@ const normalized = (normalize, value) => {
   try { return normalize(value); } catch (error) { return fail('invalid_params', error.message); }
 };
 
+// What src/fallback.mjs remembered about an automatic move, forgotten once the person chooses.
+function forget(node, keys) {
+  if (!node.original) return;
+  for (const key of keys) delete node.original[key];
+  if (!Object.keys(node.original).length) delete node.original;
+}
+
 export function applyAssignments(run, assignments) {
   if (!assignments || typeof assignments !== 'object' || Array.isArray(assignments)) fail('invalid_params', '단계별 담당자 맵이 필요합니다.');
   for (const [nodeId, assignment] of Object.entries(assignments)) {
@@ -24,13 +31,13 @@ export function applyAssignments(run, assignments) {
       if (typeof provider !== 'string' || !provider.trim() || provider.length > 64) fail('invalid_params', '에이전트 값이 필요합니다 (최대 64자).');
       if (!AGENT_ID.test(provider.trim())) fail('invalid_params', '잘못된 에이전트 ID입니다.');
       node[field] = provider.trim();
-      if (node.original) delete node.original[field]; // the person's choice replaces the remembered one
-      if (node.original && !Object.keys(node.original).length) delete node.original;
+      forget(node, field === 'agent' ? ['agent', 'model'] : [field]); // the person's choice replaces the remembered one and its set-aside model
       if (field === 'agent') delete node.fallback;
     }
     for (const [field, normalize] of [['model', normalizeModel], ['effort', normalizeEffort]]) {
       if (assignment[field] === undefined) continue;
       const value = normalized(normalize, assignment[field]);
+      if (field === 'model') forget(node, ['model']); // the person's model replaces the one set aside
       if (value === undefined) delete node[field]; // the profile or the agent's own default
       else node[field] = value;
     }

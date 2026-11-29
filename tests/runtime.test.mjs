@@ -3295,3 +3295,141 @@ test('a review the engine failed on a defect follow-up is recorded as failed on 
   assert.equal(review.outcome, 'failed');
   assert.ok(h.getRun().events.some((event) => /검토: failed/.test(event.summary)));
 });
+
+// Two runs on two workspaces, so only the Neon-wide seats decide who starts.
+function twoWorkspaceHarness(options = {}) {
+  let made = 0, opened = null, focused = null;
+  return harness({ ...options, host: async (name, input, ctx) => {
+    if (name === 'workspace.open') opened = input.workspaceId;
+    if (name === 'terminal.focus') focused = input.terminalId;
+    if (name === 'workspace.create') {
+      const id = 'w' + (++made);
+      ctx.workspaces.push({ id, name: input.name, projectId: 'p1', kind: 'worktree', hostId: 'local', path: '/repo/' + id });
+      return { workspaceId: id };
+    }
+    if (name === 'workspace.readContext') return opened && focused ? { workspaceId: opened, branch: 'main', displayName: 'Test', terminals: [{ id: focused }] } : null;
+    return options.host?.(name, input, ctx);
+  } });
+}
+
+const runOf = (h, id) => h.runtime.getState().runs.find((run) => run.id === id);
+const createSecond = (h) => h.runtime.handlers['runs.create']({ goal: '두 번째 앱', projectId: 'p1', nodes: [{ id: 'build', title: '앱 구현', deps: [], write: true }], autonomous: false });
+
+test('a run resumed after a pause with its first stage pending launches as soon as a cancel frees the seat', async () => {
+  // Arrange: run A's build holds the one heavy seat and works; run B was paused before its build started
+  const h = twoWorkspaceHarness();
+  await h.create(); await h.start();
+  const runA = h.getRun();
+  const runB = await createSecond(h);
+  await h.runtime.handlers['runs.pause']({ runId: runB.id });
+  await h.runtime.handlers['runs.resume']({ runId: runB.id });
+  await h.runtime.drain();
+  assert.equal(launchCalls(h).length, 1, 'the heavy seat is taken');
+  assert.equal(runOf(h, runB.id).status, 'ready');
+
+  // Act: the queue cancels A (the live sequence); nothing else happens afterwards
+  await h.runtime.handlers['runs.cancel']({ runId: runA.id });
+  await h.runtime.drain();
+
+  // Assert
+  assert.equal(launchCalls(h).length, 2, 'B launched without another runs.start');
+  assert.ok(runOf(h, runB.id).jobs.some((job) => job.nodeId === 'build' && job.state === 'running'));
+});
+
+test('a blocked stage with no agent at work gives its heavy seat to another run; retry and cancel still own its job', async () => {
+  // Arrange: A's build ended without a report and is blocked; B waits for the heavy seat
+  const h = twoWorkspaceHarness();
+  await h.create(); await h.start();
+  const runA = h.getRun();
+  const runB = await createSecond(h);
+  await h.runtime.handlers['runs.start']({ runId: runB.id });
+  await h.runtime.drain();
+  assert.equal(launchCalls(h).length, 1);
+  const jobA = runOf(h, runA.id).jobs[0];
+
+  // Act
+  await h.done(jobA);
+
+  // Assert: the seat moved to B; A keeps its job for a late report
+  const blocked = runOf(h, runA.id);
+  assert.equal(blocked.nodes[0].status, 'blocked');
+  assert.equal(blocked.jobs[0].state, 'awaiting-report');
+  assert.equal(launchCalls(h).length, 2, 'B launched while A stays blocked');
+  const summary = await h.runtime.handlers['state.get']({ view: 'summary' });
+  assert.deepEqual([summary.limits.active, summary.limits.heavy], [1, 1]);
+
+  // Retry as before: the old job is superseded; the new attempt waits for the seat B holds
+  await h.runtime.handlers['nodes.retry']({ runId: runA.id, nodeId: 'build' });
+  await h.runtime.drain();
+  const retried = runOf(h, runA.id);
+  assert.equal(retried.jobs[0].state, 'superseded');
+  assert.equal(retried.nodes[0].status, 'pending');
+  assert.equal(launchCalls(h).length, 2);
+
+  // Cancel as before: B's live job is closed and settles; nothing else launches
+  await h.runtime.handlers['runs.cancel']({ runId: runB.id });
+  await h.runtime.drain();
+  assert.equal(runOf(h, runB.id).jobs[0].state, 'cancelled');
+  assert.ok(h.calls.some((call) => call.name === 'terminal.close' && call.input.terminalId === runOf(h, runB.id).jobs[0].terminalId));
+  assert.equal(launchCalls(h).length, 3, 'the seat B gave back goes to A\'s retry');
+});
+
+test('cancelling a run whose blocked stage waits for a report closes that terminal as before', async () => {
+  const h = harness();
+  await h.create(); await h.start();
+  const job = h.currentJob();
+  await h.done(job);
+  h.agents.find((agent) => agent.terminalId === job.terminalId).state = 'waiting'; // the terminal is still open
+  await h.runtime.handlers['runs.cancel']({ runId: h.getRun().id });
+  await h.runtime.drain();
+  assert.equal(h.getRun().jobs[0].state, 'cancelled');
+  assert.ok(h.calls.some((call) => call.name === 'terminal.close' && call.input.terminalId === job.terminalId));
+});
+
+test('a stage blocked when its prompt cannot be delivered gives its seat at once, without another event', async () => {
+  // Arrange: A's agent has not reported in yet (its readiness poll is held); B starts and waits for the heavy seat
+  let release, hidden = null;
+  const held = new Promise((resolve) => { release = resolve; });
+  const h = twoWorkspaceHarness({
+    sleep: (ms) => ms === 1000 ? held : Promise.resolve(), // READY_POLL_MS
+    host: async (name, input, ctx) => name === 'agents.list' ? { agents: ctx.agents.filter((agent) => agent.terminalId !== hidden) } : undefined,
+  });
+  await h.create();
+  hidden = 't1';
+  await h.runtime.handlers['runs.start']({ runId: h.getRun().id });
+  const runA = h.getRun();
+  const runB = await createSecond(h);
+  await h.runtime.handlers['runs.start']({ runId: runB.id });
+  await h.runtime.handlers['state.get']({ view: 'summary' });
+  assert.equal(launchCalls(h).length, 1, 'B waits for the seat A holds');
+
+  // Act: A reports in, but its terminal cannot be focused, so nothing is typed and the stage blocks
+  hidden = null;
+  h.refuseNextFocus();
+  release();
+  await h.runtime.drain();
+
+  // Assert
+  assert.equal(runOf(h, runA.id).nodes[0].status, 'blocked');
+  assert.match(runOf(h, runA.id).nodes[0].runtimeMessage, /작업 지시를 입력하지 않았습니다/);
+  assert.equal(launchCalls(h).length, 2, 'B launched');
+});
+
+test('a stage blocked because its terminal closed during a continuation gives its seat to the waiting run', async () => {
+  // Arrange: A's build turn failed; by the time Neon continues it, its terminal is gone. B waits for the heavy seat.
+  const h = twoWorkspaceHarness();
+  await h.create(); await h.start();
+  const runA = h.getRun();
+  const runB = await createSecond(h);
+  await h.runtime.handlers['runs.start']({ runId: runB.id });
+  await h.runtime.drain();
+  const jobA = runOf(h, runA.id).jobs[0];
+  h.agents.splice(h.agents.findIndex((agent) => agent.terminalId === jobA.terminalId), 1);
+
+  // Act
+  await h.done(jobA, 'failure');
+
+  // Assert
+  assert.match(runOf(h, runA.id).nodes[0].runtimeMessage, /터미널이 닫혀/);
+  assert.equal(launchCalls(h).length, 2, 'B launched');
+});

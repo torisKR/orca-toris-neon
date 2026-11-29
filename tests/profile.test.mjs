@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRun, templateGraph } from '../src/engine.mjs';
 import { planRunInput } from '../src/flows.mjs';
-import { PROFILES, normalizeProfile, readDefaultProfile, profileAssignments, resolveLaunch, launchPlan, fanoutOf } from '../src/profile.mjs';
+import { PROFILES, normalizeProfile, readDefaultProfile, profileAssignments, resolveLaunch, launchPlan, fanoutOf, modelFits } from '../src/profile.mjs';
 
 const NOW = '2026-11-24T03:00:00.000Z';
 const settings = (value) => ({ get: async (key) => key === 'defaultProfile' ? value : undefined });
@@ -172,4 +172,21 @@ test('a person\'s worker choice keeps the review cross-family, and a moved stage
   // Assert
   assert.equal(plan.nodes.find((node) => node.id === 'build').reviewer, 'claude');
   assert.deepEqual(pick(launchSettings), { model: 'gpt-6.2-sol', effort: 'xhigh', source: 'stage' });
+});
+
+test('a launch never hands an agent a model id of the other family; the stage effort stays', () => {
+  // Arrange: autonomy moved a codex build with its codex model to claude without recording the move (the live defect)
+  const run = runWith('balanced');
+  Object.assign(nodeOf(run, 'build'), { agent: 'claude', model: 'gpt-6.2-sol', effort: 'high' });
+  const legacy = { ...createRun({ id: 'run-old', goal: '게임', now: NOW, nodes: templateGraph('new-app') }) };
+  Object.assign(nodeOf(legacy, 'build'), { agent: 'claude', model: 'gpt-6.2-sol', effort: 'high' });
+  const custom = runWith('balanced');
+  Object.assign(nodeOf(custom, 'build'), { agent: 'claude', model: 'my-local-model' });
+
+  // Act + Assert
+  assert.deepEqual(pick(launch(run, 'build', 'work')), { model: 'claude-opus-5-5', effort: 'high', source: 'stage' });
+  assert.deepEqual(pick(launch(legacy, 'build', 'work')), { model: null, effort: 'high', source: 'stage' }, 'runs from before profiles too');
+  assert.equal(launch(custom, 'build', 'work').model, 'my-local-model', 'an id of no known family is the person\'s to choose');
+  assert.deepEqual([modelFits('gpt-6.2-sol', 'codex'), modelFits('claude-opus-5-5', 'codex'), modelFits('gpt-6.2-sol', 'claude'), modelFits('sonnet', 'claude'), modelFits('openai/gpt-6.2-sol', 'claude')], [true, false, false, true, false]);
+  assert.equal(modelFits('anthropic/claude-opus-5-5', 'opencode'), true, 'agents other than claude and codex choose their own ids');
 });

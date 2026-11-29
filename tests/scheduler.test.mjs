@@ -115,3 +115,25 @@ test('configured limits are what launches and waiting reasons use', () => {
   const full = [...busy, claim(run('c', graph('c1', 'c2')), 'c1')];
   assert.equal(waitReasons(full[2], full, limits).c2, '전체 작업 3개 실행 중');
 });
+
+test('a stopped stage whose agent is not working gives its seat back; its job record and state stay', () => {
+  // Arrange: four failed turns blocked the build; the job waits for a report nobody is writing (the live defect)
+  const stopped = (agentState) => run('a', graph('build'), { status: 'blocked', jobs: [{ nonce: 'n1', nodeId: 'build', state: 'awaiting-report', agentState, terminalId: 't1' }] });
+  const ready = run('b', graph('test'));
+  const idle = stopped('done');
+
+  // Act + Assert
+  assert.deepEqual(globalCounts([idle]), { active: 0, heavy: 0 });
+  assert.equal(nextLaunch([idle, ready]).action.nodeId, 'test');
+  assert.equal(waitReasons(ready, [idle, ready]).test, '배정 순서 대기');
+  assert.equal(idle.jobs[0].state, 'awaiting-report', 'the record stays for a late report, cancel and retry');
+  assert.deepEqual(globalCounts([stopped('working')]), { active: 1, heavy: 1 }, 'a person resumed it in the terminal: it works again');
+});
+
+test('only an agent mid-turn in a terminal Neon left open keeps a stopped stage\'s seat', () => {
+  const counts = (job) => globalCounts([run('a', graph('build'), { status: 'blocked', jobs: [{ nonce: 'n1', nodeId: 'build', state: 'awaiting-report', terminalId: 't1', ...job }] })]).heavy;
+  assert.deepEqual([counts({ agentState: 'blocked' }), counts({ agentState: 'waiting' }), counts({})], [1, 0, 0], 'a permission prompt is mid-turn; a turn waiting for input or no agent seen is not');
+  assert.equal(counts({ agentState: 'working', blocker: { kind: 'login', agent: 'claude' } }), 0, 'Neon closed the terminal of an agent on a screen blocker');
+  assert.equal(counts({ agentState: 'working', terminalClosed: { at: NOW } }), 0, 'a terminal cleanup closed');
+  assert.equal(counts({ state: 'uncertain' }), 1, 'an unclear launch keeps its seat until a person releases it');
+});

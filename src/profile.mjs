@@ -15,6 +15,12 @@ const MODELS = {
   codex: { top: 'gpt-6.2-sol', mid: 'gpt-6.2-sol', low: 'gpt-6.2-sol' },
 };
 const OTHER = { claude: 'codex', codex: 'claude' };
+// Which family a model id belongs to, after any provider/ prefix; an id of no known family (a person's own) fits any agent.
+const FAMILIES = [['claude', /^(claude|opus|sonnet|haiku|fable)/i], ['codex', /^(gpt|o\d|codex)/i]];
+const familyOf = (model) => FAMILIES.find(([, pattern]) => pattern.test(model.split('/').at(-1)))?.[0] ?? null;
+/** False when `model` belongs to the other one of claude and codex (claude-* never goes to codex, gpt-* never to claude). */
+export const modelFits = (model, agent) => !Object.hasOwn(MODELS, agent) || [null, agent].includes(familyOf(model));
+const fitting = (model, agent) => model && modelFits(model, agent) ? model : undefined;
 const FANOUT = { fast: 5, balanced: 3, saver: 0 }; // build subagents (src/fanout.mjs)
 const IMAGE = new Set(VISUAL_STAGES); // Codex has the image tools
 const HEAVY = new Set(['build', 'test']);
@@ -68,11 +74,11 @@ export function profileAssignments(nodes, profile, assignments = {}) {
 
 /** { model, effort, source: 'stage' | 'profile' | 'default', profile? } for one launch, or null (the agent's own default). */
 export function resolveLaunch(run, node, phase, agent) {
-  if (!run.profile) return phase === 'work' ? launchSettings(node, agent) : null;
+  // A model id of another family is never passed, whatever moved the stage; its effort stays.
+  if (!run.profile) return phase === 'work' ? launchSettings({ ...node, model: fitting(node.model, agent) }, agent) : null;
   const models = MODELS[agent];
   const spec = (phase === 'review' ? reviewSpec : workSpec)(run.profile, node);
-  // A stage moved to another agent (src/fallback.mjs) keeps its effort but not a model id of the old agent's family.
-  const model = phase === 'work' && !node.original?.agent ? node.model : undefined;
+  const model = phase === 'work' ? fitting(node.model, agent) : undefined;
   const own = phase === 'work' && (model || node.effort);
   if (!models && !own) return null;
   return {
