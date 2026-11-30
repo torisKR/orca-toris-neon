@@ -1,0 +1,16 @@
+#focus-card { scroll-margin-top: 55px; }
+#focus-card .card-head { align-items: center; }
+.focus-clock { color: var(--neon); font-size: 32px; line-height: 1; font-variant-numeric: tabular-nums; }
+.focus-goal, .focus-next, .focus-note, .focus-history { overflow-wrap: anywhere; }
+.focus-goal { font-size: 14px; font-weight: 650; }
+.focus-progress { display: block; width: 100%; height: 8px; margin-top: 11px; accent-color: var(--neon); }
+.focus-finished { margin: 10px 0; color: var(--neon); font-size: 12px; font-weight: 650; }
+.focus-link { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.focus-link span { min-width: 0; }
+.focus-history, .focus-next { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.focus-history ul { list-style: none; margin: 0; padding: 0; }
+.top-actions [data-focus-header] { color: var(--neon); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.top-actions [data-focus-header][hidden] { display: none; }
+@media (max-width: 400px) {
+  .top-actions:has([data-focus-header]:not([hidden])) .status-label { display: none; }
+}

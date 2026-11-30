@@ -62,6 +62,8 @@ async function harness({state=baseState(),responses={}}={}) {
   };
   const document = {
     activeElement:null,
+    addEventListener(name,handler){listeners.set(name,handler);},
+    removeEventListener(name){listeners.delete(name);},
     querySelector(selector){return selector==='#app'?app:selector==='#toast'?toast:null;},
   };
   class TestFormData {
@@ -70,6 +72,7 @@ async function harness({state=baseState(),responses={}}={}) {
         .filter(([name,value])=>!form.disabledNames.has(name)&&value!==false&&value!==undefined&&value!==null)
         .map(([name,value])=>[name,value===true?'on':String(value)]);
     }
+    get(name){return this.entries.find(([key])=>key===name)?.[1]??null;}
     [Symbol.iterator](){return this.entries[Symbol.iterator]();}
   }
   const orca = {
@@ -84,6 +87,7 @@ async function harness({state=baseState(),responses={}}={}) {
           return copy(run);
         }
         if (name==='today.snapshot') return copy(emptyToday);
+        if (name==='focus.snapshot') return {revision:0,session:null,day:'2026-11-19',warning:null,history:[],continuation:null};
         if (name==='play.list') return {accounts:[],protection:{status:'os-keyring'}};
         if (name==='play.submissionAccounts') return [];
         if (name==='runs.create') return {id:'created-run'};
@@ -146,6 +150,15 @@ test('initial hydration requests summary and a bounded Today page without loadin
   assert.deepEqual(h.requests('state.get').map(call=>call.input),[{view:'summary'}]);
   assert.deepEqual(h.requests('today.snapshot').map(call=>call.input),[{noteOffset:0,noteLimit:6}]);
   assert.equal(h.requests('runs.get').length,0);
+  assert.equal(h.requests('focus.snapshot').length,1);
+});
+
+test('Focus start submits only its own action and selected project',async()=>{
+  const h=await harness({responses:{'focus.update':()=>({revision:1,session:null,day:'2026-11-19',warning:null,history:[],continuation:null})}});
+  const before=h.calls.length;
+  await h.submit(h.form('focus-start',{goal:'결제 오류 보기',link:'project:project-1'}));
+  assert.deepEqual(h.calls.slice(before),[{name:'focus.update',input:{action:'start',revision:0,goal:'결제 오류 보기',
+    link:{kind:'project',id:'project-1',label:'App'}}}]);
 });
 
 test('creating an app graph sends assignments and numeric limits but never starts agents',async()=>{

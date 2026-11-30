@@ -8,6 +8,8 @@ import { runResult, artifactCacheKey, artifactId } from './result.mjs';
 import { runTokens } from './tokens.mjs';
 import { preflightBlock, preflightSummary } from './preflight.mjs';
 import { todayRunCard, noteAction } from './todayactions.mjs';
+import { createFocusPanel } from './focus.mjs';
+import { dashboardPerformanceGuide } from './dashboardperf.mjs';
 import { linkKey } from './playlinks.mjs';
 import { operationsOverview, runOperationsLine, diskBlock, diskSummary } from './operations.mjs';
 import { exportControls, exportHistory } from './history.mjs';
@@ -22,6 +24,7 @@ const app = document.querySelector('#app');
 const toastEl = document.querySelector('#toast');
 const bridge = window.orca;
 const ui = {tab:'today',state:null,today:null,play:null,runId:null,nodeId:null,agentRole:null,accountId:null,newRun:false,newAccount:false,error:null,busy:false,drafts:{},day:'yesterday',feedLimit:8,sessionLimit:12,archiveId:null,notesBusy:false,pendingUpdate:false,artifacts:new Map(),cancelling:new Set(),internal:new Map(),exportConfirm:null};
+const focusPanel = createFocusPanel({ app, request, catalog: () => ui.state });
 const playFilters = {query:'',status:'all'};
 let submissionAccounts = [];
 const details = new Map();
@@ -225,14 +228,14 @@ function render({background=false}={}) {
     if(notice)notice.hidden=false;
     return;
   }
-  rememberDisclosures(app);
+  rememberDisclosures(app);focusPanel.rememberHistory();
   const scroll=typeof window.scrollY==='number'?window.scrollY:0;
   const focusId=background&&/^[a-zA-Z][\w-]*$/.test(document.activeElement?.id??'')?document.activeElement.id:null;
-  const selection=focusId==='play-search'?[document.activeElement.selectionStart,document.activeElement.selectionEnd,document.activeElement.selectionDirection]:null;
+  const selection=focusId && (focusId==='play-search'||focusId.startsWith('focus-'))?[document.activeElement.selectionStart,document.activeElement.selectionEnd,document.activeElement.selectionDirection]:null;
   const active=(ui.state?.runs??[]).filter(r=>r.status==='running').length;
   app.setAttribute('aria-busy',String(ui.busy));
-  app.innerHTML='<div class="shell"><header class="topbar"><div class="brand-mark" aria-hidden="true">N</div><div class="grow"><div class="brand-name">TORIS NEON</div><div class="brand-meta"><span>APP STUDIO</span><span>·</span><span>FOR ORCA</span></div></div><div class="top-actions"><span class="status-label"><i class="dot '+(!ui.state?'offline':'')+'"></i>'+(active?active+'개 실행':ui.state?'연결됨':'연결 대기')+'</span><button class="icon-button" data-action="refresh" aria-label="새로고침" title="새로고침" '+(ui.busy?'disabled':'')+'>↻</button></div></header><nav class="nav" aria-label="주요 메뉴">'+[['today','오늘 이어하기'],['studio','Auto App'],['play','Play Store'],['agents','에이전트']].map(([id,label])=>'<button data-action="tab" data-tab="'+id+'" class="'+(ui.tab===id?'active':'')+'" aria-current="'+(ui.tab===id?'page':'false')+'">'+label+'</button>').join('')+'</nav><main class="main"><div class="update-notice" data-update-notice hidden>새 상태가 도착했습니다. 작성 중인 내용은 저장하거나 화면을 이동할 때 갱신됩니다.</div>'+(ui.error?'<div class="callout error page-error" role="alert">'+e(ui.error)+'</div>':'')+(ui.state?.warnings??[]).map(w=>'<div class="callout warning">'+e(w)+'</div>').join('')+(ui.tab==='today'?renderToday():ui.tab==='studio'?renderStudio():ui.tab==='play'?renderPlay():renderAgents())+'<footer class="footer"><span>상태와 근거를 남기는 앱 제작 공간</span><span>'+e(ui.state?.build?.label??'버전 확인 중')+' · Asia/Seoul</span></footer></main></div>';
-  restoreDisclosures(app);mountRails(app);
+  app.innerHTML='<div class="shell"><header class="topbar"><div class="brand-mark" aria-hidden="true">N</div><div class="grow"><div class="brand-name">TORIS NEON</div><div class="brand-meta"><span>APP STUDIO</span><span>·</span><span>FOR ORCA</span></div></div><div class="top-actions"><button type="button" class="button small" data-focus-header data-action="focus-open" hidden></button><span class="status-label"><i class="dot '+(!ui.state?'offline':'')+'"></i>'+(active?active+'개 실행':ui.state?'연결됨':'연결 대기')+'</span><button class="icon-button" data-action="refresh" aria-label="새로고침" title="새로고침" '+(ui.busy?'disabled':'')+'>↻</button></div></header><nav class="nav" aria-label="주요 메뉴">'+[['today','오늘 이어하기'],['studio','Auto App'],['play','Play Store'],['agents','에이전트']].map(([id,label])=>'<button data-action="tab" data-tab="'+id+'" class="'+(ui.tab===id?'active':'')+'" aria-current="'+(ui.tab===id?'page':'false')+'">'+label+'</button>').join('')+'</nav><main class="main"><div class="update-notice" data-update-notice hidden>새 상태가 도착했습니다. 작성 중인 내용은 저장하거나 화면을 이동할 때 갱신됩니다.</div>'+(ui.error?'<div class="callout error page-error" role="alert">'+e(ui.error)+'</div>':'')+(ui.state?.warnings??[]).map(w=>'<div class="callout warning">'+e(w)+'</div>').join('')+(ui.tab==='today'?renderToday():ui.tab==='studio'?renderStudio():ui.tab==='play'?renderPlay():renderAgents())+'<footer class="footer"><span>상태와 근거를 남기는 앱 제작 공간</span><span>'+e(ui.state?.build?.label??'버전 확인 중')+' · Asia/Seoul</span></footer></main></div>';
+  restoreDisclosures(app);mountRails(app);focusPanel.draw();
   ui.pendingUpdate=false;
   if(focusId) {
     const control=app.querySelector('#'+focusId);
@@ -244,7 +247,7 @@ function render({background=false}={}) {
 function renderToday() {
   const data=ui.today,runs=ui.state?.runs??[];
   const yesterdayCount=(data?.yesterdayEvents?.length??0)+(data?.worklogs?.filter(w=>w.day===data.yesterdayDate).length??0);
-  let html='<section class="hero today-hero"><div class="hero-row"><h1>오늘 이어하기</h1>'+button('+ 새 앱','new-run','','small primary')+'</div><p class="hint">'+e(todayDate())+' · 어제의 기록 '+yesterdayCount+'건</p></section>'+'<div class="px-today-grid">'+attention(orderedRuns(),pixelCtx())+currentWorkspaceRoom(false,'narrow')+runRows(orderedRuns(),pixelCtx())+'</div>'+currentWorkspaceRoom(false,'wide');
+  let html='<section class="hero today-hero"><div class="hero-row"><h1>오늘 이어하기</h1>'+button('+ 새 앱','new-run','','small primary')+'</div><p class="hint">'+e(todayDate())+' · 어제의 기록 '+yesterdayCount+'건</p></section><section id="focus-card" class="card accent" aria-labelledby="focus-heading" tabindex="-1"></section>'+'<div class="px-today-grid">'+attention(orderedRuns(),pixelCtx())+currentWorkspaceRoom(false,'narrow')+runRows(orderedRuns(),pixelCtx())+'</div>'+currentWorkspaceRoom(false,'wide');
   if(!data)html+=empty(ui.busy?'기록을 읽고 있습니다':'기록을 연결해 주세요','Orca 작업 공간과 날짜별 인계 기록이 이곳에 표시됩니다.');
   else {
     const warnings=data.warnings??[];
@@ -267,7 +270,7 @@ function renderToday() {
     html+='<section class="section"><details class="card" data-disclosure="archives"><summary>보관된 실행 '+ui.state.archivedRuns.length+'개</summary>';
     for(const item of [...ui.state.archivedRuns].reverse()) {
       const cached=details.get(item.id),full=cached?.revision===revision()?cached.value:null,open=ui.archiveId===item.id;
-      html+='<div class="track"><div class="track-header"><strong class="goal-title">'+e(goalTitle(item.goal))+'</strong>'+badge(item.status)+'</div><p>보관 · '+e(localDate(item.archivedAt))+' · '+(item.passedCount??item.nodes?.filter(n=>n.status==='passed').length??0)+'/'+(item.nodeCount??item.nodes?.length??0)+'단계</p>'+button(open?'기록 닫기':'실행 기록 보기','open-archive','data-run="'+e(item.id)+'" aria-expanded="'+open+'"','small')+exportControls(item.id,ui.exportConfirm,goalTitle(item.goal))+(open?(full?renderEvents([...(full.events??[])].reverse(),'기록이 없습니다.','archive:'+item.id):'<p class="hint" role="status">실행 기록을 불러오고 있습니다.</p>'):'')+'</div>';
+      html+='<div class="track"><div class="track-header"><strong class="goal-title">'+e(goalTitle(item.goal))+'</strong>'+badge(item.status)+'</div><p>보관 · '+e(localDate(item.archivedAt))+' · '+(item.passedCount??item.nodes?.filter(n=>n.status==='passed').length??0)+'/'+(item.nodeCount??item.nodes?.length??0)+'단계</p>'+button(open?'기록 닫기':'실행 기록 보기','open-archive','id="archive-'+e(item.id)+'" data-run="'+e(item.id)+'" aria-expanded="'+open+'"','small')+exportControls(item.id,ui.exportConfirm,goalTitle(item.goal))+(open?(full?renderEvents([...(full.events??[])].reverse(),'기록이 없습니다.','archive:'+item.id):'<p class="hint" role="status">실행 기록을 불러오고 있습니다.</p>'):'')+'</div>';
     }
     html+='</details></section>';
   }
@@ -488,6 +491,7 @@ function renderAgents() {
     html+='<details class="card px-fold" data-disclosure="people:'+id+'"'+(ui.peopleOpen===item.id?' open':'')+'><summary>팀별 작업자와 검토자</summary>'+collabStrip(item,ctx)+teamNavigator(item,ctx)+'<div class="people">'+people(item,ctx)+'</div></details>';
     html+='<section class="section"><details class="card" data-disclosure="assignments"><summary>전체 배정 · '+(item.nodes?.length??0)+'개 단계</summary><p class="hint">모델과 추론 강도는 실행의 속도·비용 프로필을 따르고, 여기서 단계별로 고르면 그 선택이 우선합니다. 검토자는 매번 별도 세션으로 시작합니다.</p>'+assignmentForm(item,item.nodes??[],ctx)+'</details></section>';
   } else html+=operationsOverview({runs:ui.state?.runs??[],limits,resources:ui.state?.resources,now:Date.now()})+empty('아직 흐름이 없습니다','Auto App에서 흐름을 만들면 팀별 담당자와 검토자가 여기에 나타납니다.',button('앱 제작 흐름 만들기','new-run','','primary'));
+  html+=dashboardPerformanceGuide();
   html+='<p class="hint spacer">배정 가능한 종류 · '+providers().map(e).join(', ')+'. CLI 설치와 로그인은 Orca에서 먼저 완료해 주세요.</p>';
   return html;
 }
@@ -531,6 +535,7 @@ function clearDraft(form) {
 }
 app.addEventListener('input',event=>{
   const target=event.target;
+  if(focusPanel.dataChanged(target))return;
   if(target.id==='play-search') {
     playFilters.query=target.value;updatePlayResults();return;
   }
@@ -542,6 +547,7 @@ app.addEventListener('input',event=>{
 });
 app.addEventListener('change',event=>{
   const target=event.target;
+  if(focusPanel.dataChanged(target))return;
   if(target.id==='play-status-filter') {
     playFilters.status=target.value;updatePlayResults();return;
   }
@@ -557,8 +563,19 @@ app.addEventListener('click',async event=>{
   const target=event.target.closest('[data-action]');
   if(!target||target.disabled)return;
   const action=target.dataset.action;
+  if(action==='focus-open'){
+    if(ui.tab!=='today'){
+      leaveView();ui.tab='today';ui.error=null;render();
+      const epoch=navigation;
+      hydrateTab().then(()=>{if(epoch===navigation)scheduleRender();},error=>{if(epoch===navigation){ui.error=error.message;scheduleRender();}});
+    }
+    const card=app.querySelector('#focus-card');card?.focus({preventScroll:true});card?.scrollIntoView({block:'start'});
+    void focusPanel.sync();
+    return;
+  }
+  if(action.startsWith('focus-')){await focusPanel.command(action.slice(6));return;}
   if(action==='flow-motion'){toggleFlowMotion(app,target);return;} // display only, for this viewer (panel/flowview.mjs)
-  if(action==='tab'){leaveView();ui.tab=target.dataset.tab;ui.error=null;const epoch=navigation;render();try{await hydrateTab();if(epoch===navigation)render();}catch(err){if(epoch===navigation){ui.error=err.message;render();}}return;}
+  if(action==='tab'){leaveView();ui.tab=target.dataset.tab;ui.error=null;const epoch=navigation;render();if(ui.tab==='today')void focusPanel.sync();try{await hydrateTab();if(epoch===navigation)render();}catch(err){if(epoch===navigation){ui.error=err.message;render();}}return;}
   if(['select-node','select-agent','inspect-stage','show-agent','open-stage'].includes(action)) {
     const nextTab=action==='show-agent'?'agents':action==='open-stage'?'studio':ui.tab;
     const switched=nextTab!==ui.tab;
@@ -608,11 +625,18 @@ app.addEventListener('click',async event=>{
   if(action==='more-events'){ui.eventLimits??={};ui.eventLimits[target.dataset.key]=(ui.eventLimits[target.dataset.key]??8)+20;render();return;}
   if(action==='more-notes'){await moreNotes();return;}
   if(action==='open-archive') {
-    const id=target.dataset.run,epoch=navigation;ui.archiveId=ui.archiveId===id?null:id;render();
-    if(ui.archiveId){try{await ensureRunDetail(id);if(epoch===navigation&&ui.archiveId===id)render();}catch(error){toast(error.message,true);}}
+    const id=target.dataset.run,epoch=navigation,fromFocus=target.dataset.focusArchive==='true';
+    ui.archiveId=!fromFocus&&ui.archiveId===id?null:id;render();
+    if(fromFocus){
+      const control=app.querySelector('#archive-'+CSS.escape(id));
+      const archive=control?.closest('details');
+      if(archive)archive.open=true;
+      control?.focus({preventScroll:true});control?.scrollIntoView({block:'center'});
+    }
+    if(ui.archiveId){try{await ensureRunDetail(id);if(epoch===navigation&&ui.archiveId===id)render({background:fromFocus});}catch(error){toast(error.message,true);}}
     return;
   }
-  if(action==='refresh'){await refresh({forceHost:true});return;}
+  if(action==='refresh'){void focusPanel.sync();await refresh({forceHost:true});return;}
   if(action==='check-disk'){const id=target.dataset.run;loadDisk(id);render();[...app.querySelectorAll('[data-action="check-disk"]')].find(item=>item.dataset.run===id)?.focus?.();return;}
   if(action==='recheck-preflight'){loadPreflight(target.dataset.run,true,{announce:true});render();focusRecheck(target.dataset.run);return;}
   target.disabled=true;
@@ -696,6 +720,7 @@ app.addEventListener('keydown',event=>{
 app.addEventListener('submit',async event=>{
   const form=event.target;
   event.preventDefault();
+  if(form.id==='focus-start'||form.id==='focus-record'){await focusPanel.submit(form);return;}
   const submit=form.querySelector('[type="submit"]');
   if(submit.disabled)return;
   submit.disabled=true;
@@ -750,6 +775,18 @@ if(bridge?.plugin) {
     if(ui.tab==='studio'&&!ui.newRun)scheduleDetail();
   });
   bridge.plugin.on('workspace.agents.changed',refreshWorkspaceAgents);
+  let focusEvents;
+  function connectFocus() {
+    focusEvents = bridge.plugin.on('focus.changed',focusPanel.accept);
+    document.addEventListener('visibilitychange',focusPanel.resume);
+    focusPanel.resume();
+  }
+  window.addEventListener('pageshow',event=>{if(event.persisted)connectFocus();});
+  window.addEventListener('pagehide',()=>{
+    focusEvents?.dispose?.();focusEvents=null;focusPanel.stopClock();
+    document.removeEventListener('visibilitychange',focusPanel.resume);
+  });
+  connectFocus();
   refresh();
 } else {
   ui.error='Orca 연결이 없습니다. Orca에서 Toris Neon 패널을 열어 주세요.';

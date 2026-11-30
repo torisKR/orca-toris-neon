@@ -1,0 +1,14 @@
+.dashboard-performance { overflow-wrap: anywhere; }
+.dashboard-performance li { margin-bottom: 6px; }
+.dashboard-performance h3 { margin-top: 14px; }
+.dashboard-performance h4 { margin-top: 10px; }
+.dashboard-performance pre {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 6px 0 9px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 11px;
+  overflow-wrap: normal;
+}

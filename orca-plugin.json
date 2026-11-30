@@ -197,7 +197,7 @@
       {
         "key": "notifications",
         "title": "작업 알림",
-        "description": "검토와 승인 대기 시 알림을 표시합니다.",
+        "description": "검토, 승인 대기, 30분 집중 시간 종료 시 알림을 표시합니다.",
         "type": "boolean",
         "default": true
       }

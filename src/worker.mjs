@@ -3,6 +3,7 @@ import { readBuildInfo } from './buildinfo.mjs';
 import { createRuntime } from './runtime.mjs';
 import { createPlayService } from './play.mjs';
 import { createTodayService } from './today.mjs';
+import { createFocus } from './focus.mjs';
 import { createEccAdvisor } from './ecc.mjs';
 import { createVisualAdvisor, createLaunchOverrides } from './visual.mjs';
 import { createPreflight, preflightHandlers } from './preflight.mjs';
@@ -13,7 +14,7 @@ import { diskHandlers } from './disk.mjs';
 import { createHistoryExport } from './historyexport.mjs';
 import { queueForWorker, tapStatePosts } from './queue.mjs';
 
-let activeRuntime, runQueue;
+let activeRuntime, runQueue, activeFocus;
 const subscriptions = [];
 const inputObject = (input) => {
   if (input === undefined || input === null) return {};
@@ -46,6 +47,18 @@ export default async function activate(orca) {
   activeRuntime = runtime;
   await runtime.initialize();
   const today = createTodayService({ orca, getState: runtime.getState });
+  const focus = activeFocus = createFocus({
+    storage: orca.storage,
+    publish: (state) => orca.panels.post('focus.changed', state),
+    notify: async (goal) => {
+      if (await orca.settings?.get('notifications') !== false) {
+        await orca.host.call('notifications.show', { title: '집중 시간이 끝났어요', body: goal });
+      }
+    },
+    log: (error) => orca.log?.('Toris Neon 30분 집중: ' + String(error?.message ?? error))
+  });
+  // Restore the deadline even when the panel is closed.
+  void focus.snapshot().catch((error) => orca.log?.('Toris Neon 30분 집중: ' + error.message));
   // Which stages can run (src/preflight.mjs): on the run card, and fresh before every start. Reports only.
   const preflight = createPreflight({
     getRun: (runId) => runtime.handlers['runs.get']({ runId }),
@@ -67,6 +80,8 @@ export default async function activate(orca) {
     'play.account.save': (input) => play.saveAccount(input),
     'play.account.remove': (input) => play.removeAccount(input),
     'play.check': (input) => play.check(input),
+    'focus.snapshot': focus.snapshot,
+    'focus.update': focus.update,
     'today.snapshot': (input) => today.snapshot(input),
     'today.save': (input) => today.save(input),
     'today.resume': (input) => today.resume(input)
@@ -106,6 +121,8 @@ export async function deactivate() {
   await runQueue?.dispose(); // before the runtime: an in-flight queue step still calls its handlers
   activeRuntime?.dispose();
   for (const subscription of subscriptions.splice(0)) subscription?.dispose?.();
+  await activeFocus?.dispose();
+  activeFocus = undefined;
   await activeRuntime?.flush();
   activeRuntime = undefined;
 }

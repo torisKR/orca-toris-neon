@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createRun, claimNode, recordLaunch, applyReport, pauseRun, resumeRun, cancelRun, templateGraph } from '../src/engine.mjs';
 import { dayKey, previousDay } from '../src/today.mjs';
+import { createFocus } from '../src/focus.mjs';
 import { projectState } from '../src/views.mjs';
 import { classifyStages } from '../src/preflight.mjs';
 import { scopedGraph } from '../src/scope.mjs';
@@ -46,7 +47,12 @@ function fillPassed(node, stamp, prefix) {
   if(node.id==='brief')Object.assign(node.report,previewTarget());
 }
 
-export function createPreviewModel({ liveAt = PREVIEW_STAMP } = {}) {
+export function createPreviewModel({ liveAt = PREVIEW_STAMP, focusNow = Date.now } = {}) {
+  let focusState;
+  const focus = createFocus({ now: focusNow, storage: {
+    get: () => focusState,
+    set: (_key, value) => { focusState = clone(value); },
+  } });
   const stamp=PREVIEW_STAMP,date=dayKey(stamp),yesterdayDate=previousDay(date);
   let sequence=0,clockStep=0;
   const tick=()=>stamp+(++clockStep)*60000;
@@ -216,6 +222,8 @@ export function createPreviewModel({ liveAt = PREVIEW_STAMP } = {}) {
     if(name==='state.get')return snapshot(input);
     if(name==='workspace.agents')return state.agents;
     if(name==='runs.get')return lookup(input.runId,true);
+    if(name==='focus.snapshot')return focus.snapshot();
+    if(name==='focus.update')return focus.update(input);
     if(name==='today.snapshot')return todaySnapshot(input);
     if(name==='play.list')return {version:1,protection:{status:'os-keyring'},accounts,links};
     if(name==='play.link.save'){const project=projects.find(row=>row.id===input.projectId);if(!project)throw Error('프로젝트를 선택하세요.');
@@ -289,7 +297,7 @@ export function createPreviewModel({ liveAt = PREVIEW_STAMP } = {}) {
     if(name.startsWith('play.account.'))throw Error('미리보기에서는 실제 계정과 키를 저장하지 않습니다.');
     return {preview:true};
   };
-  return {rpc:async(name,input={})=>clone(await dispatch(name,input)),
+  return {rpc:async(name,input={})=>clone(await dispatch(name,input)),dispose:focus.dispose,
     compact:()=>clone(compactState(state)),revision:()=>state.revision};
 }
 
@@ -490,6 +498,7 @@ function servePreview() {
     const details={url:'http://127.0.0.1:'+server.address().port,mode:'synthetic-ui-preview',pid:process.pid};
     if(process.send)process.send(details);else console.log(JSON.stringify(details));
   });
+  server.once('close',()=>{void model.dispose();});
   // This development preview is short-lived; no background service is installed.
   setTimeout(()=>server.close(),30*60*1000).unref();
 }
