@@ -264,6 +264,18 @@ test('versions are read from pubspec.yaml or a Gradle file under the app folder'
   assert.equal(await branchVersion('/none', '', read), null);
 });
 
+test('an Expo app.json gives expo.android.versionCode; one without it falls through to Gradle', async () => {
+  const read = files({
+    '/e/apps/mobile/app.json': JSON.stringify({ expo: { version: '0.1.10', android: { package: 'com.example.app', versionCode: 213 } } }),
+    '/f/app.json': JSON.stringify({ expo: { version: '1.0.0', android: {} } }),
+    '/f/android/app/build.gradle': 'defaultConfig {\n versionCode 4\n versionName "1.0.0"\n}\n',
+    '/bad/app.json': '{ not json'
+  });
+  assert.deepEqual(await branchVersion('/e', 'apps/mobile', read), { versionName: '0.1.10', versionCode: 213, file: 'apps/mobile/app.json' });
+  assert.deepEqual(await branchVersion('/f', '', read), { versionName: '1.0.0', versionCode: 4, file: 'android/app/build.gradle' });
+  assert.equal(await branchVersion('/bad', '', read), null);
+});
+
 test('the highest observed versionCode covers every account, track and release state', () => {
   const list = { accounts: [
     { apps: [{ packageName: 'com.example.app', tracks: [{ releases: [{ state: 'completed', versionCodes: ['100'] }] }] }] },

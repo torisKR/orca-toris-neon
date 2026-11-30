@@ -15,7 +15,7 @@ const GH_MS = 2 * 60_000;
 const SHA = /^[0-9a-f]{40}$/;
 const PR_URL = /^https:\/\/[A-Za-z0-9.-]+\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/\d+$/;
 const BOT = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,63}$/u;
-const VERSION_FILES = ['pubspec.yaml', 'android/app/build.gradle.kts', 'android/app/build.gradle', 'app/build.gradle.kts', 'app/build.gradle'];
+const VERSION_FILES = ['pubspec.yaml', 'app.json', 'android/app/build.gradle.kts', 'android/app/build.gradle', 'app/build.gradle.kts', 'app/build.gradle'];
 // The run worktree was written by agents: its hooks and fsmonitor must not run with the worker's rights.
 const GIT_SAFETY = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
 const GIT_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR', 'SSH_AUTH_SOCK', 'GIT_SSH_COMMAND', 'XDG_CONFIG_HOME', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_HOST'];
@@ -42,13 +42,19 @@ const no = (reason) => ({ ok: false, reason });
 const parse = (text) => { try { return JSON.parse(text); } catch { return undefined; } };
 const lines = (text) => String(text ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
 
-/** { versionName, versionCode, file } from pubspec.yaml or a Gradle file under the app folder, or null. */
+/** { versionName, versionCode, file } from pubspec.yaml, an Expo app.json or a Gradle file under the app folder, or null. */
 export async function branchVersion(root, appDir = '', readFile = (file) => fs.readFile(file, 'utf8')) {
   for (const candidate of VERSION_FILES) {
     const relative = appDir ? appDir + '/' + candidate : candidate;
     let text;
     try { text = await readFile(path.join(root, relative)); }
     catch (error) { if (['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error?.code)) continue; throw error; }
+    if (candidate === 'app.json') { // Expo: expo.android.versionCode and expo.version
+      const expo = parse(text)?.expo;
+      const code = expo?.android?.versionCode;
+      if (Number.isSafeInteger(code)) return { versionName: typeof expo.version === 'string' ? expo.version : null, versionCode: code, file: relative };
+      continue;
+    }
     const pub = candidate === 'pubspec.yaml' ? /^version:\s*['"]?([0-9A-Za-z.-]+)\+(\d+)/m.exec(text) : null;
     if (pub) return { versionName: pub[1], versionCode: Number(pub[2]), file: relative };
     const code = candidate !== 'pubspec.yaml' ? /\bversionCode\s*(?:=\s*)?(\d+)/.exec(text) : null;
@@ -80,7 +86,7 @@ export function createMerger({ run: runner = spawnRunner(), readFile, readPlay }
     catch (error) { return no('버전 파일을 읽지 못했습니다: ' + redact(clip(error?.message, 200))); }
     if (item.versionCI) return { ok: true, version: { ...version, ci: true }, observed: null };
     if (!item.packageName) return { ok: true, version, observed: null }; // no Play app: nothing to compare
-    if (!version) return no('실행 브랜치에서 versionCode를 찾지 못했습니다(pubspec.yaml·build.gradle). CI가 versionCode를 매기는 앱이면 항목에 versionCI: true를 지정하세요.');
+    if (!version) return no('실행 브랜치에서 versionCode를 찾지 못했습니다(pubspec.yaml·app.json·build.gradle). CI가 versionCode를 매기는 앱이면 항목에 versionCI: true를 지정하세요.');
     let observed;
     try { observed = highestObserved(await readPlay(), item.packageName); }
     catch (error) { return no('Play 관측값을 읽지 못해 versionCode를 확인하지 못했습니다: ' + redact(clip(error?.message, 200))); }
