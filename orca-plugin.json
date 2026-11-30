@@ -187,6 +187,14 @@
         "maxLength": 2048
       },
       {
+        "key": "deployBot",
+        "title": "실행 큐 배포 봇",
+        "description": "실행 큐가 PR 병합을 확인한 뒤 프로덕션 배포를 넘길 Orca 봇 이름입니다(orca orchestration send --to \"bot:이름\"). 비어 있으면 deploy bots.",
+        "type": "string",
+        "default": "deploy bots",
+        "maxLength": 64
+      },
+      {
         "key": "notifications",
         "title": "작업 알림",
         "description": "검토와 승인 대기 시 알림을 표시합니다.",

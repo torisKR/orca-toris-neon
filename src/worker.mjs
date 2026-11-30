@@ -11,8 +11,9 @@ import { playLinkHandlers } from './playactions.mjs';
 import { createRemoteControl } from './remote.mjs';
 import { diskHandlers } from './disk.mjs';
 import { createHistoryExport } from './historyexport.mjs';
+import { queueForWorker, tapStatePosts } from './queue.mjs';
 
-let activeRuntime;
+let activeRuntime, runQueue;
 const subscriptions = [];
 const inputObject = (input) => {
   if (input === undefined || input === null) return {};
@@ -39,7 +40,7 @@ export default async function activate(orca) {
   const buildInfo = await readBuildInfo({ root: fileURLToPath(new URL('..', import.meta.url)) });
   if (buildInfo.error) orca.log?.('Toris Neon build info: ' + buildInfo.error);
   const runtime = createRuntime({
-    orca, buildInfo, resolvePlayAccount: play.submissionAccount, readPlayApp: (input) => play.appSnapshot(input), eccAdvisor: createEccAdvisor(),
+    orca: tapStatePosts(orca, () => runQueue?.poke()), buildInfo, resolvePlayAccount: play.submissionAccount, readPlayApp: (input) => play.appSnapshot(input), eccAdvisor: createEccAdvisor(),
     visualAdvisor: createVisualAdvisor(), launchOverrides
   });
   activeRuntime = runtime;
@@ -70,6 +71,9 @@ export default async function activate(orca) {
     'today.save': (input) => today.save(input),
     'today.resume': (input) => today.resume(input)
   };
+  runQueue = queueForWorker({ orca, handlers: neonHandlers, readPlay: () => play.list() }); // 실행 큐 (src/queue.mjs): starts runs like the panel does
+  await runQueue.initialize();
+  Object.assign(neonHandlers, runQueue.handlers);
   // Bots and other callers (src/remote.mjs): the same contract as the command neon.remote; docs/ROADMAP.md lists the paths.
   const remote = createRemoteControl({ getRuns: () => [...allRuns(), ...runtime.prunedRequests()], createRun: neonHandlers['runs.create'], startRun: neonHandlers['runs.start'], resumeRun: neonHandlers['runs.resume'] });
   const handlers = { ...neonHandlers, 'remote.request': (input) => remote.request(input) };
@@ -99,6 +103,7 @@ export default async function activate(orca) {
 }
 
 export async function deactivate() {
+  await runQueue?.dispose(); // before the runtime: an in-flight queue step still calls its handlers
   activeRuntime?.dispose();
   for (const subscription of subscriptions.splice(0)) subscription?.dispose?.();
   await activeRuntime?.flush();

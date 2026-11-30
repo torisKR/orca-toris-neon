@@ -17,6 +17,7 @@ import { profileAssignments } from '../src/profile.mjs';
 import { summarizeApp } from '../src/play.mjs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { pixelSamples, previewResearch, previewTarget } from './previewpixel.mjs';
+import { createPreviewQueue } from './previewqueue.mjs';
 
 const PREVIEW_STAMP = Date.parse('2026-11-19T05:00:00.000Z');
 const clone = value => structuredClone(value);
@@ -198,7 +199,9 @@ export function createPreviewModel({ liveAt = PREVIEW_STAMP } = {}) {
     }
     return replace(run);
   }
+  const queueRpc=createPreviewQueue({projects}); // 실행 큐 sample (tools/previewqueue.mjs)
   const dispatch=async(name,input)=>{
+    if(name.startsWith('queue.'))return queueRpc(name,input);
     if(name==='preview.scenario') {
       if(!['work','queued','review','return','qa','idle'].includes(input.scenario))throw Error('지원되지 않는 미리보기 상태입니다.');
       return scenario(input.scenario);
