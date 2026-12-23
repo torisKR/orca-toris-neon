@@ -1,8 +1,8 @@
-/* 지금 일하는 세션 (panel/livesessions.mjs). Colors come from Orca's active theme, so the sweep matches it. */
-.live-sessions { --live: var(--orca-primary, #b99cff); --live-glint: color-mix(in oklch, var(--live), white 75%);
+/* 지금 일하는 세션 (panel/livesessions.mjs). The frame follows Orca's active theme; the names run through a rainbow. */
+.live-sessions { --live: var(--orca-primary, #b99cff); --rainbow: #ff8a9a, #ffb36b, #ffe27a, #8ff0a8, #8cc6ff, #d6a6ff, #ff8a9a;
   margin: 0 0 20px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--live) 45%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--live) 9%, var(--card)); }
-/* On a light card a white glint would erase the letters: sweep to the ink instead. */
-html.light .live-sessions { --live: var(--orca-primary, #6a3fd1); --live-glint: color-mix(in oklch, var(--live), var(--fg) 85%); }
+/* Deeper hues, so every color stays 4.5:1 on a light card. */
+html.light .live-sessions { --live: var(--orca-primary, #6a3fd1); --rainbow: #c81e3a, #ad4600, #806000, #1b7340, #1d5fd0, #8a35c8, #c81e3a; }
 .live-sessions h2 { margin: 0 0 8px; color: var(--muted); font-size: 11px; font-weight: 600; }
 .live-sessions h2 span { color: var(--live); }
 .live-sessions ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
@@ -11,7 +11,7 @@ html.light .live-sessions { --live: var(--orca-primary, #6a3fd1); --live-glint: 
 .live-session:hover { border-color: var(--live); }
 .live-session:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .live-session strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: transparent;
-  background: linear-gradient(100deg, var(--live) 36%, var(--live-glint) 50%, var(--live) 64%) 0 0 / 300% 100%; background-clip: text; -webkit-background-clip: text;
+  background: linear-gradient(90deg, var(--rainbow)) 0 0 / 110px 100%; background-clip: text; -webkit-background-clip: text;
   animation: live-shimmer 2600ms steps(40) infinite; }
 .live-session small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-spark { color: var(--live); animation: live-twinkle 1300ms steps(8) infinite alternate; }
@@ -20,9 +20,9 @@ html.light .live-sessions { --live: var(--orca-primary, #6a3fd1); --live-glint: 
 html.light .live-session[data-state="permission"] { --live: #8a5a00; }
 .live-session[data-state="permission"] strong { background: none; color: var(--live); animation: none; }
 .live-session[data-state="permission"] .live-state { color: var(--live); }
-@keyframes live-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes live-shimmer { from { background-position: 0 0; } to { background-position: 110px 0; } }
 @keyframes live-twinkle { from { opacity: 1; transform: scale(1); } to { opacity: .35; transform: scale(.75); } }
 @media (prefers-reduced-motion: reduce) {
-  .live-session strong { background: none; color: var(--live); animation: none; }
+  .live-session strong { animation: none; }
   .live-spark { animation: none; }
 }
