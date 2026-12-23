@@ -215,6 +215,11 @@ Codex가 hook 검토 화면에서 멈춘 화면·상호작용 설계 단계는 �
 - **터미널에서 보내기** (`src/botmail.mjs`): Orca는 살아 있는 터미널에서 보낸 봇 메시지만 받는데 워커에는 터미널이 없습니다(`no_active_sender_terminal`). 그래서 보낼 때만 이 저장소에 터미널을 하나 열어 보내고 닫습니다. 봇 소식과 배포 넘기기가 함께 씁니다. 이 저장소가 Orca 프로젝트로 등록돼 있어야 합니다.
 - **스킬과 봇 역할**: `skills/orca-app-pipeline`, `skills/orca-team`, `bots/auto-app/SOUL.md`. 기획은 [ORCA-WORKFLOW.md](ORCA-WORKFLOW.md)에 있습니다.
 
+## 20묶음: 화면 확인 도구와 웹 서비스 (구현)
+
+- **화면 확인 도구** (`src/visual.mjs`): 증상 재현, 기준 측정, 검증 작업의 지시에 플랫폼에 맞는 설치된 스킬을 넣습니다. 앱은 `orca-emulator-android`·`orca-emulator`·`orca-computer-use`, iOS 출시는 Android를 뺀 둘, 웹은 `orca-cli`입니다. 기존 기기 재사용, 창을 앞으로 꺼내지 않기, 승인·전송·구매·삭제 금지 규칙이 함께 들어갑니다. 설치된 스킬이 없으면 지시는 이전과 같습니다. 검토 작업에는 넣지 않습니다.
+- **웹 서비스**: 봇 역할과 `orca-app-pipeline` 스킬이 웹 프로젝트도 받습니다. 병합이 곧 운영 배포인 저장소는 자동 병합을 끕니다. Neon이 이런 저장소를 스스로 알아내지는 않습니다.
+
 ## 다음 (미구현, 우선순위 순)
 
 결과를 보고 판단하는 사용자 기준으로 정했습니다. 크기는 S(하루 안), M(며칠), L(여러 묶음)입니다.

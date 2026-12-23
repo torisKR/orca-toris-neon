@@ -138,6 +138,22 @@ test('the advisor combines skills, art direction and launch settings and never t
   assert.match(fallback.error, /boom|스킬/);
 });
 
+test('the stages that run the app get the screen tools for its platform, with the safety rules', async () => {
+  const installed = ['orca-cli', 'orca-emulator', 'orca-emulator-android', 'orca-computer-use', 'sprite-gen'];
+  const advisor = createVisualAdvisor({ home: HOME, io: memoryIo(skillTree(HOME + '/.claude/skills', installed)) });
+  const advise = (improvement, id = 'test', job = { phase: 'work', agent: 'claude' }) => advisor.advise({ run: { goal: '픽셀 게임', nodes: [], improvement }, node: { id }, job });
+  assert.deepEqual(names((await advise({ kind: 'feature', platform: 'app' })).skills), ['orca-emulator-android', 'orca-emulator', 'orca-computer-use']);
+  assert.deepEqual(names((await advise({ kind: 'ios', platform: 'app' })).skills), ['orca-emulator', 'orca-computer-use']);
+  assert.deepEqual(names((await advise({ kind: 'bugfix', platform: 'web' }, 'reproduce')).skills), ['orca-cli']);
+  assert.equal((await advise(undefined, 'measure')).skills.length, 3, 'a new app has no improvement record');
+  assert.equal(await advise({ platform: 'web' }, 'test', { phase: 'review', agent: 'claude' }), null);
+  assert.equal(await advise({ platform: 'app' }, 'test', { phase: 'work', agent: 'cursor' }), null, 'no known skill folder: no note and no error');
+
+  const text = visualInstruction({ phase: 'work', visual: await advise({ kind: 'feature', platform: 'app' }) });
+  for (const part of ['orca-emulator-android', 'orca-computer-use', '참고 자료', '--restore-window', '새로 만들지', '승인', 'screenshot', 'notVerified']) assert.ok(text.includes(part), part);
+  assert.doesNotMatch(text, /시각 산출물/);
+});
+
 test('the hook matches Orca\'s internal worktree id (<repo-id>::<path>) to the plugin\'s identity id and logs every call', () => {
   const lines = [];
   const overrides = createLaunchOverrides({ log: (line) => lines.push(line) });

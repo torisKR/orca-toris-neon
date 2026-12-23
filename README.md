@@ -187,6 +187,8 @@ Orca의 `agent.launch`에 지시를 함께 넘기면, 에이전트가 터미널�
 
 두 단계에는 에이전트가 읽는 스킬 폴더(Codex: `~/.codex/skills`, `~/.agents/skills`, Claude: `~/.claude/skills`)에서 아트 방향에 맞는 스킬을 골라 지시에 넣습니다. 목표, 이전 보고서, 프로젝트(`project.godot`의 nearest 필터, `.aseprite` 파일)에서 픽셀 아트 게임으로 판단되면 pixel-art-studio, sprite-gen, pixelfx, picxel을 씁니다. 아니면 sprite-gen과 Codex 내장 이미지 생성을 쓰고, 화면 시안에는 imagegen-frontend-mobile을 씁니다. 에셋 단계는 실제 이미지 파일을 워크스페이스에 커밋해야 하고, 설계 단계는 시안 이미지를 결과 디렉터리에 저장해야 합니다. 도구나 키가 없으면 임시 도형으로 대신하지 않고 blocked로 보고합니다.
 
+증상 재현, 기준 측정, 검증 단계에는 앱 화면을 확인할 Orca 스킬을 플랫폼에 맞춰 넣습니다: Android `orca-emulator-android`, iOS `orca-emulator`, 웹 `orca-cli`, 그 밖의 Mac 앱 창 `orca-computer-use`. 설치된 것만 넣으며, 설치 방법은 [ORCA-WORKFLOW.md](docs/ORCA-WORKFLOW.md#화면을-확인하는-도구)에 있습니다.
+
 ### 실행 상태 저장
 
 실행 상태는 실행마다 따로 저장하고, 값마다 Orca 한도(256 KiB)보다 훨씬 작게 줄여 저장합니다. 보고서와 근거 원문은 `~/.toris-neon/runs/` 결과 폴더에 남습니다. 이전 버전의 단일 값은 첫 시작 때 자동으로 옮기고 확인한 뒤 삭제합니다. 저장이 실패해도 진행은 멈추지 않습니다. 실행 카드에 경고를 표시하고 알림을 한 번 보내며, 저장을 자동으로 다시 시도합니다. 다만 새 에이전트 배정은 저장이 될 때까지 미룹니다. 상태 이벤트를 놓쳐도 2분마다 에이전트 상태와 보고서를 점검해 이어갑니다. 20분 넘게 보고서 없이 멈춘 에이전트는 알려 줍니다.

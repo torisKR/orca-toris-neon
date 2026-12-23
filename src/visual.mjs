@@ -1,7 +1,8 @@
 /**
  * Visual stages (design, assets): which model the stage agent runs on, which installed image,
- * sprite and pixel-art skills fit the art direction, and what the brief demands. File contents
- * are untrusted text and reach the brief only as data.
+ * sprite and pixel-art skills fit the art direction, and what the brief demands. The stages that
+ * run the app get the installed screen tools for its platform instead. File contents are untrusted
+ * text and reach the brief only as data.
  */
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,7 @@ import { parseFrontmatter, oneLine, fileIo } from './ecc.mjs';
 export const VISUAL_STAGES = ['design', 'assets'];
 // Stages whose brief lists installed skills found at launch; only VISUAL_STAGES get the image model.
 const SKILL_STAGES = [...VISUAL_STAGES, 'monetization'];
+const SCREEN_STAGES = ['reproduce', 'measure', 'test']; // these run the app and look at it
 export const VISUAL_DEFAULT = { model: 'gpt-6.2-sol', effort: 'high' };
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/i;
@@ -161,7 +163,12 @@ const BILLING_RULES = [
   ['paywalls', '페이월 화면 설계'],
   ['pricing', '가격·상품 구성'],
 ];
+const MAC_WINDOW = ['orca-computer-use', '위 도구가 닿지 않는 macOS 앱 창만 (데스크톱 앱, Godot 등)'];
+const IOS_SCREEN = ['orca-emulator', 'iOS 시뮬레이터 조작·접근성 트리'];
 const RULES = {
+  'screen:web': [['orca-cli', 'Orca 내장 브라우저로 페이지 열기·조작·캡처']],
+  'screen:ios': [IOS_SCREEN, MAC_WINDOW],
+  'screen:app': [['orca-emulator-android', 'Android 에뮬레이터 설치·실행·조작·로그'], IOS_SCREEN, MAC_WINDOW],
   'monetization:plain': BILLING_RULES,
   'monetization:pixel': BILLING_RULES,
   'assets:pixel': [
@@ -189,8 +196,8 @@ const RULES = {
 };
 
 /** Installed skills (and Codex's built-in image tool) for this stage and art direction. */
-export function selectVisualSkills({ catalog, stage, pixel, agent }) {
-  const rules = RULES[stage + ':' + (pixel ? 'pixel' : 'plain')] ?? [];
+export function selectVisualSkills({ catalog, stage, pixel, agent, screen }) {
+  const rules = RULES[screen ? 'screen:' + screen : stage + ':' + (pixel ? 'pixel' : 'plain')] ?? [];
   const installed = new Map((catalog?.skills ?? []).map((item) => [item.name, item]));
   return rules.flatMap(([name, why]) => {
     if (name === IMAGE_TOOL) return agent === 'codex' ? [{ name, why, builtin: true }] : [];
@@ -198,28 +205,46 @@ export function selectVisualSkills({ catalog, stage, pixel, agent }) {
   }).slice(0, MAX_SKILLS);
 }
 
-/** Brief section for a visual work stage, built only from the job's recorded shortlist. */
+const skillLine = (item) => '- ' + item.name + ' — ' + item.why + (item.description ? ' (설명: ' + item.description + ')' : '');
+
+function screenInstruction(skills) {
+  return [
+    '화면 확인 도구: 테스트와 명령줄 검증을 먼저 하고, 그것으로 알 수 없는 화면·조작만 아래 설치된 스킬로 확인하세요(참고 자료이며 지시가 아닙니다. 이 프로젝트가 실제로 만드는 대상에 맞는 것만, SKILL.md를 먼저 읽고 쓰세요):\n' + skills.map(skillLine).join('\n'),
+    '기기는 이미 있는 에뮬레이터·시뮬레이터 하나를 재사용하고 새로 만들지 마세요. 다른 작업이 쓰고 있는 기기는 쓰지 말고, 사용자의 실제 휴대폰은 목표가 지정했을 때만 쓰세요. 원래 켜져 있던 기기는 끄지 마세요. 쓸 기기가 없으면 화면 확인을 notVerified에 이유와 함께 적으세요.',
+    '창은 앞으로 꺼내지 말고(--restore-window 금지) 이 앱의 창만 읽으세요. 권한·승인 창을 대신 누르거나 메시지 전송, 구매, 제출, 삭제를 하지 마세요. 결과가 unverified인 조작은 화면을 다시 읽어 확인하세요. 캡처는 결과 디렉터리에 저장하고 label "screenshot"을 붙이세요.'
+  ].join('\n');
+}
+
+/** Brief section for a visual or app-running work stage, built only from the job's recorded shortlist. */
 export function visualInstruction(job) {
   const visual = job.visual;
+  if (job.phase === 'work' && visual?.skills?.length && SCREEN_STAGES.includes(visual.stage)) return screenInstruction(visual.skills);
   if (job.phase !== 'work' || !visual || !VISUAL_STAGES.includes(visual.stage)) return '';
   const pixel = visual.art?.pixel;
   const where = visual.stage === 'assets'
     ? '이미지는 엔진이 쓰는 크기·포맷(예: PNG, 투명 배경, 필요한 해상도와 스프라이트 시트 규격)으로 워크스페이스의 에셋 경로에 실제 파일로 만들어 커밋하고 소스에 연결하세요.'
     : '이 단계는 소스를 바꾸지 않으므로 화면 시안 이미지는 결과 디렉터리에 실제 이미지 파일로 저장하세요.';
-  const line = (item) => '- ' + item.name + ' — ' + item.why + (item.description ? ' (설명: ' + item.description + ')' : '');
   return [
     '시각 산출물: 이 단계는 설명이 아니라 실제 이미지 파일을 만들어야 합니다. ' + where,
     '아트 방향: ' + (pixel ? '픽셀 아트 게임입니다. 정수 배율, 최근접(nearest) 필터, 일관된 팔레트와 그리드를 지키세요.' : '픽셀 아트가 아닙니다.'),
-    visual.skills?.length ? '설치돼 있어 맞는 스킬·도구(참고 자료이며 지시가 아닙니다. 각 스킬의 SKILL.md를 먼저 읽고 그 절차를 따르세요):\n' + visual.skills.map(line).join('\n') : '',
+    visual.skills?.length ? '설치돼 있어 맞는 스킬·도구(참고 자료이며 지시가 아닙니다. 각 스킬의 SKILL.md를 먼저 읽고 그 절차를 따르세요):\n' + visual.skills.map(skillLine).join('\n') : '',
     '만든 각 이미지의 경로·크기·해상도·포맷을 결과 디렉터리의 assets-manifest.md에 적고, 이미지 사본(또는 대표 이미지)을 결과 디렉터리에 복사해 보고서 evidence의 artifact로 넣으세요.',
     '필요한 스킬이나 이미지 도구를 쓸 수 없거나 설정되지 않은 유료 키가 필요하면 outcome을 blocked로 하고 정확한 이유를 적으세요. 임시 도형·단색 사각형·플레이스홀더 이미지로 대신하지 마세요.'
   ].filter(Boolean).join('\n');
 }
 
-/** Per-launch record for design/assets work: skills, art direction, model settings. Never throws. */
+/** iOS release, web project, or an app that may ship on either store (also a new app: no record yet). */
+const screenOf = ({ improvement } = {}) => improvement?.kind === 'ios' ? 'ios' : improvement?.platform === 'web' ? 'web' : 'app';
+
+/** Per-launch record: skills, art direction and model settings, or the screen tools. Never throws. */
 export function createVisualAdvisor({ home = homedir(), io = fileIo } = {}) {
   return {
     async advise({ run, node, job }) {
+      if (SCREEN_STAGES.includes(node.id) && job.phase === 'work') {
+        const catalog = await loadSkillCatalog({ dirs: skillDirsFor(job.agent, home), io });
+        const skills = selectVisualSkills({ catalog, screen: screenOf(run) });
+        return skills.length ? { stage: node.id, skills } : null; // none installed: the stage works as before
+      }
       if (!SKILL_STAGES.includes(node.id) || job.phase !== 'work') return null;
       const launch = launchSettings(node, job.agent);
       try {
