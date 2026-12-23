@@ -16,6 +16,7 @@ import { classifyStages } from '../src/preflight.mjs';
 import { scopedGraph } from '../src/scope.mjs';
 import { profileAssignments } from '../src/profile.mjs';
 import { summarizeApp } from '../src/play.mjs';
+import { appStatuses } from '../src/appstore.mjs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { pixelSamples, previewResearch, previewTarget } from './previewpixel.mjs';
 import { createPreviewQueue } from './previewqueue.mjs';
@@ -295,6 +296,9 @@ export function createPreviewModel({ liveAt = PREVIEW_STAMP, focusNow = Date.now
       today.todayEvents.unshift({id:'preview-handoff-'+sequence,at,day:date,type:'handoff.saved',summary:value.state,next:value.next,projectName:value.projectName,workspaceId:workspace.id});
       return value;
     }
+    if(name==='appstore.list')return {accounts:previewAppStore};
+    if(name==='appstore.check')return {...previewAppStore[0],checkedAt:new Date().toISOString()};
+    if(name.startsWith('appstore.account.'))throw Error('미리보기에서는 실제 계정과 키를 저장하지 않습니다.');
     if(name==='play.check')return accounts.find(account=>account.id===input.accountId);
     if(name.startsWith('play.account.'))throw Error('미리보기에서는 실제 계정과 키를 저장하지 않습니다.');
     return {preview:true};
@@ -303,6 +307,11 @@ export function createPreviewModel({ liveAt = PREVIEW_STAMP, focusNow = Date.now
     compact:()=>clone(compactState(state)),revision:()=>state.revision};
 }
 
+const previewIosApp=(id,name,...versions)=>({id,name,bundleId:'com.example.app'+id,versions:versions.map(([version,state,platform='IOS'])=>({version,state,platform}))});
+const previewAppStore=[{id:'preview-appstore',name:'샘플 개발자',keyId:'SAMPLE1234',issuerId:'',checkedAt:'2026-11-19T05:00:00.000Z',error:null,apps:[
+  previewIosApp('1','달빛 습관',['1.2.0','IN_REVIEW'],['1.1.0','READY_FOR_DISTRIBUTION']),previewIosApp('2','고요 메모',['2.0.0','REJECTED'],['1.9.0','READY_FOR_DISTRIBUTION']),
+  previewIosApp('3','한입 레시피',['1.0.0','PENDING_DEVELOPER_RELEASE']),previewIosApp('4','오후 산책',['1.0.0','PREPARE_FOR_SUBMISSION']),previewIosApp('5','별빛 독서',['3.1.0','READY_FOR_DISTRIBUTION'],['1.0.0','READY_FOR_DISTRIBUTION','MAC_OS'])]
+  .map(app=>({...app,statuses:appStatuses(app.versions)}))}];
 // A synthetic phone screen, drawn here so the preview never reads a real file.
 function previewPng(variant) {
   const width=180,height=320,rows=[];

@@ -1,0 +1,10 @@
+/* App Store tab: the Play list without its track columns. */
+.as-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 52px; padding: 9px 12px; list-style: none; color: var(--fg); cursor: pointer; }
+.as-row::-webkit-details-marker { display: none; }
+.as-row:hover, .play-app[open] > .as-row { background: color-mix(in srgb, var(--neon) 5%, transparent); }
+.as-row:focus-visible { outline-offset: -3px; }
+.as-row .play-app-name { flex: 1 1 60%; min-width: 0; }
+.as-row .play-app-status { order: 0; flex: 0 1 auto; max-width: none; padding: 0; justify-content: flex-start; }
+.as-list .play-chevron { margin-left: auto; }
+/* Five tabs on the narrowest sidebar. */
+@media (max-width: 380px) { .nav { gap: 1px; padding-inline: 4px; } .nav button { padding-inline: 2px; letter-spacing: -.02em; } }

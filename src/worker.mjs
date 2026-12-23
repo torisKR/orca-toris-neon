@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { readBuildInfo } from './buildinfo.mjs';
 import { createRuntime } from './runtime.mjs';
 import { createPlayService } from './play.mjs';
+import { createAppStoreService, appStoreHandlers } from './appstore.mjs';
 import { createTodayService } from './today.mjs';
 import { createFocus } from './focus.mjs';
 import { createEccAdvisor } from './ecc.mjs';
@@ -80,6 +81,7 @@ export default async function activate(orca) {
     'play.account.save': (input) => play.saveAccount(input),
     'play.account.remove': (input) => play.removeAccount(input),
     'play.check': (input) => play.check(input),
+    ...appStoreHandlers(createAppStoreService({ storage: orca.storage, secrets })), // App Store tab, read-only (src/appstore.mjs)
     'focus.snapshot': focus.snapshot,
     'focus.update': focus.update,
     'today.snapshot': (input) => today.snapshot(input),
