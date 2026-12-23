@@ -52,7 +52,7 @@ function requestIdOf(value) {
 }
 
 /** The caller's requestId and content fingerprint a run was created under, or null. */
-function parseKey(key) {
+export function parseKey(key) {
   if (typeof key !== 'string' || !key.startsWith(KEY_PREFIX)) return null;
   const rest = key.slice(KEY_PREFIX.length), dot = rest.lastIndexOf('.');
   const fingerprint = rest.slice(dot + 1);

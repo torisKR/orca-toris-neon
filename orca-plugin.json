@@ -195,6 +195,14 @@
         "maxLength": 64
       },
       {
+        "key": "appBot",
+        "title": "작업 소식을 받을 봇",
+        "description": "봇이 맡긴 실행과 실행 큐 항목이 끝나거나, 멈추거나, 사람을 기다릴 때 알릴 Orca 봇 이름입니다. 비우면 보내지 않습니다.",
+        "type": "string",
+        "default": "Auto App",
+        "maxLength": 64
+      },
+      {
         "key": "notifications",
         "title": "작업 알림",
         "description": "검토, 승인 대기, 30분 집중 시간 종료 시 알림을 표시합니다.",

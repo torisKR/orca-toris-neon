@@ -12,6 +12,7 @@ import { modelFits } from './profile.mjs';
 import { safeError } from './safeerror.mjs';
 import { normalizeItem, runInput, note, settle, queueSummary, fail, IN_FLIGHT, FINISHED, MAX_ITEMS, DEFAULT_DEPLOY_BOT } from './queueitem.mjs';
 import { createMerger } from './queuemerge.mjs';
+import { terminalSends } from './botmail.mjs';
 
 export const QUEUE_KEY = 'toris-neon.queue.v1';
 const MIN = 60_000;
@@ -43,7 +44,7 @@ export function waitingOnPerson(run) {
   return parts.length ? parts.join(' · ') : null;
 }
 
-function blockedReason(run) {
+export function blockedReason(run) {
   const stages = run.nodes.filter((node) => ['blocked', 'failed'].includes(node.status)).map((node) => titleOf(node) + ': ' + clip(node.failureReason ?? node.runtimeMessage ?? '원인 기록 없음', 300));
   return ['실행이 멈췄습니다.', ...stages, run.autonomy?.stopped?.reason ? '자율 진행: ' + clip(run.autonomy.stopped.reason, 300) : '', clip(run.runtimeMessage, 300)].filter(Boolean).join(' ');
 }
@@ -370,7 +371,7 @@ export function tapStatePosts(orca, onState) {
 
 /** The queue as the worker runs it: real git/gh/orca commands, Play observations, Orca projects. */
 export function queueForWorker({ orca, handlers, readPlay }) {
-  return createRunQueue({ storage: orca.storage, handlers, settings: orca.settings, merger: createMerger({ readPlay }),
+  return createRunQueue({ storage: orca.storage, handlers, settings: orca.settings, merger: createMerger({ run: terminalSends(), readPlay }),
     post: (name, payload) => orca.panels?.post(name, payload), log: (line) => orca.log?.(line),
     listProjects: async () => (await orca.host.call('project.list', {}))?.projects ?? [] });
 }

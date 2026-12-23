@@ -14,8 +14,9 @@ import { createRemoteControl } from './remote.mjs';
 import { diskHandlers } from './disk.mjs';
 import { createHistoryExport } from './historyexport.mjs';
 import { queueForWorker, tapStatePosts } from './queue.mjs';
+import { createBotNews } from './botnews.mjs';
 
-let activeRuntime, runQueue, activeFocus;
+let activeRuntime, runQueue, activeFocus, botNews;
 const subscriptions = [];
 const inputObject = (input) => {
   if (input === undefined || input === null) return {};
@@ -94,6 +95,9 @@ export default async function activate(orca) {
   runQueue = queueForWorker({ orca, handlers: neonHandlers, readPlay: () => play.list() }); // 실행 큐 (src/queue.mjs): starts runs like the panel does
   await runQueue.initialize();
   Object.assign(neonHandlers, runQueue.handlers);
+  // 봇이 맡긴 일의 결과를 그 봇에게 알림 (src/botnews.mjs)
+  botNews = createBotNews({ getRuns: () => runtime.getState().runs, getItems: () => runQueue.summary().items, storage: orca.storage, settings: orca.settings, log: (line) => orca.log?.(line) });
+  await botNews.initialize();
   // Bots and other callers (src/remote.mjs): the same contract as the command neon.remote; docs/ROADMAP.md lists the paths.
   const remote = createRemoteControl({ getRuns: () => [...allRuns(), ...runtime.prunedRequests()], createRun: neonHandlers['runs.create'], startRun: neonHandlers['runs.start'], resumeRun: neonHandlers['runs.resume'] });
   const handlers = { ...neonHandlers, 'remote.request': (input) => remote.request(input) };
@@ -123,6 +127,7 @@ export default async function activate(orca) {
 }
 
 export async function deactivate() {
+  await botNews?.dispose();
   await runQueue?.dispose(); // before the runtime: an in-flight queue step still calls its handlers
   activeRuntime?.dispose();
   for (const subscription of subscriptions.splice(0)) subscription?.dispose?.();

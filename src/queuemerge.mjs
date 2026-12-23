@@ -5,7 +5,7 @@
  * lands on it. Every command goes through an injected runner with an argument array (no shell).
  */
 import { execFile } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { BRANCH, PACKAGE } from './queueitem.mjs';
 
@@ -14,18 +14,24 @@ const SLOW_MS = 5 * 60_000; // fetch, merge, push
 const GH_MS = 2 * 60_000;
 const SHA = /^[0-9a-f]{40}$/;
 const PR_URL = /^https:\/\/[A-Za-z0-9.-]+\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/\d+$/;
-const BOT = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,63}$/u;
+export const BOT = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,63}$/u;
 const VERSION_FILES = ['pubspec.yaml', 'app.json', 'android/app/build.gradle.kts', 'android/app/build.gradle', 'app/build.gradle.kts', 'app/build.gradle'];
 // The run worktree was written by agents: its hooks and fsmonitor must not run with the worker's rights.
 const GIT_SAFETY = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
 const GIT_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR', 'SSH_AUTH_SOCK', 'GIT_SSH_COMMAND', 'XDG_CONFIG_HOME', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_HOST'];
+
+/** Orca starts its plugin worker without the orca CLI on PATH, but tells it where the app's own copy is. */
+export function executable(command, env) {
+  const bundled = command === 'orca' && env.ORCA_APP_RESOURCES_PATH ? path.join(env.ORCA_APP_RESOURCES_PATH, 'bin', 'orca') : null;
+  return bundled && existsSync(bundled) ? bundled : command;
+}
 
 /** execFile without a shell; a command that cannot start or times out comes back as code -1 with the reason. */
 export function spawnRunner(env = process.env) {
   return (command, args, { cwd, timeoutMs = GH_MS } = {}) => new Promise((resolve) => {
     if (!ALLOWED.has(command) || !Array.isArray(args)) { resolve({ code: -1, stdout: '', stderr: 'command not allowed: ' + command }); return; }
     const base = command === 'git' ? Object.fromEntries(GIT_ENV.filter((key) => env[key] !== undefined).map((key) => [key, env[key]])) : env;
-    execFile(command, args, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: 'utf8',
+    execFile(executable(command, env), args, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: 'utf8',
       env: { ...base, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1' } }, (error, stdout, stderr) => {
       if (!error) { resolve({ code: 0, stdout, stderr }); return; }
       const numeric = typeof error.code === 'number';
@@ -74,7 +80,7 @@ export function highestObserved(list, packageName) {
 const reportOf = (run, id) => run?.nodes?.find((node) => node.id === id)?.report ?? {};
 const clip = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 /** Agent-written text for a PR or a message: one line, bounded, no @mention or closing keyword that GitHub would act on. */
-const agentText = (value, max) => clip(value, max).replace(/@/g, '@\u200b').replace(/\b(close[sd]?|fix(e[sd])?|resolve[sd]?)(\s+#)/gi, '$1\u200b$3').replace(/`/g, "'");
+export const agentText = (value, max) => clip(value, max).replace(/@/g, '@\u200b').replace(/\b(close[sd]?|fix(e[sd])?|resolve[sd]?)(\s+#)/gi, '$1\u200b$3').replace(/`/g, "'");
 
 export function createMerger({ run: runner = spawnRunner(), readFile, readPlay }) {
   const git = (ws, args, timeoutMs = SLOW_MS) => runner('git', ['-C', ws, ...GIT_SAFETY, ...args], { cwd: ws, timeoutMs });

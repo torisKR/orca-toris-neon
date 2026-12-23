@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMerger, branchVersion, highestObserved } from '../src/queuemerge.mjs';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createMerger, branchVersion, highestObserved, spawnRunner } from '../src/queuemerge.mjs';
 
 const WS = '/w/run-1';
 const PR = 'https://github.com/example/app/pull/7';
@@ -283,4 +286,20 @@ test('the highest observed versionCode covers every account, track and release s
   ] };
   assert.equal(highestObserved(list, 'com.example.app'), 130);
   assert.equal(highestObserved(list, 'com.example.none'), null);
+});
+
+test('orca runs from the app resources when the worker PATH does not have it', { skip: process.platform === 'win32' }, async () => {
+  // Arrange: what Orca gives a plugin worker
+  const resources = await mkdtemp(path.join(tmpdir(), 'neon-orca-'));
+  await mkdir(path.join(resources, 'bin'));
+  await writeFile(path.join(resources, 'bin', 'orca'), '#!/bin/sh\necho "bundled $1"\n', { mode: 0o755 });
+
+  // Act
+  const found = await spawnRunner({ PATH: '/usr/bin:/bin', ORCA_APP_RESOURCES_PATH: resources })('orca', ['status']);
+  const missing = await spawnRunner({ PATH: '/nonexistent' })('orca', ['status']);
+  await rm(resources, { recursive: true });
+
+  // Assert
+  assert.deepEqual([found.code, found.stdout.trim()], [0, 'bundled status']);
+  assert.equal(missing.code, -1);
 });
