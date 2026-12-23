@@ -75,6 +75,18 @@ Play Check에 저장한 키는 Auto App의 실제 출시 작업자에게 전달�
 | 트랙의 출시 상태 | `GET https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{packageName}/tracks/{track}/releases` | [applications.tracks.releases.list](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases/list) |
 | 상태·아티팩트 스키마 | `releaseLifecycleState`, `activeArtifacts` | [ReleaseSummary](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases) |
 
+### 조회 한도
+
+짧은 시간에 트랙을 많이 읽으면 Google이 403과 함께 한도 초과(`quota`)를 알립니다. 공식 문서에 이 한도의 값과 초기화 주기는 없으며, 12분을 쉬어도 풀리지 않은 적이 있습니다. 점검은 3초 간격으로 다시 시도하고, 처음 막힌 뒤 최대 45초까지만 기다립니다. 그래도 남은 트랙은 이전 관측값을 유지하고, 권한 오류와 구분해 표시합니다.
+
+### 이전한 앱
+
+앱을 다른 개발자 계정으로 이전해도, 서비스 계정이 두 개발자 계정에 모두 초대돼 있으면 예전 키로 계속 조회됩니다. 앱의 소유 계정을 알려 주는 API는 없습니다. 그래서 개발자 계정 ID가 있는 계정이 둘 이상이면, 점검할 때 공개 스토어 페이지(`https://play.google.com/store/apps/details`)를 **자격 증명 없이** 읽어 개발자 ID를 확인합니다.
+
+- 등록된 다른 계정의 앱이면 패키지와 마지막 관측값을 그 계정으로 옮깁니다. 옮긴 관측값은 그 계정을 점검할 때까지 '재확인 필요'로 표시합니다.
+- 비공개 앱, 등록하지 않은 계정의 앱, 페이지를 읽지 못한 앱은 그대로 둡니다. 페이지가 ID가 아닌 이름으로 연결되는 개발자도 확인하지 못합니다.
+- 프로젝트 연결은 옮기지 않습니다. 새 계정에서 다시 연결하세요.
+
 사용 scope는 `androidpublisher`와 `playdeveloperreporting`입니다. scope 명칭 자체가 “GET만 가능”을 보장하지는 않습니다. **이 모듈의 코드가 출시 조회를 GET 요청으로 제한**합니다.
 
 인증 토큰 교환 외에 POST를 보내지 않으며, edit 생성, 번들 업로드, 트랙 업데이트, 게시·승격을 호출하지 않습니다. 조회를 위해 임시 edit를 만드는 우회도 없습니다.

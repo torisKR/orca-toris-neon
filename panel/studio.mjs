@@ -697,8 +697,8 @@ app.addEventListener('click',async event=>{
       toast('이전 세션을 이어갑니다.');
     } else if(action==='check-play') {
       toast('트랙별 현재 상태를 읽고 있습니다.');
-      await request('play.check',{accountId:target.dataset.account,force:true});
-      toast('점검 결과를 갱신했습니다.');
+      const {moved=[]}=await request('play.check',{accountId:target.dataset.account,force:true});
+      toast(moved.length?'점검했습니다. 이전된 앱 '+moved.length+'개를 '+[...new Set(moved.map(app=>app.accountName))].join(', ')+' 계정으로 옮겼습니다.':'점검 결과를 갱신했습니다.');
     } else if(action==='remove-account') {
       if(target.dataset.confirm!=='yes') {
         target.dataset.confirm='yes';target.textContent='다시 눌러 연결 해제';target.disabled=false;return;

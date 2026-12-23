@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, createVerify } from "node:crypto";
-import { createPlayService, DEFAULT_TRACKS, PLAY_STORAGE_KEY, PLAY_TOKEN_URL, summarizeApp } from "../src/play.mjs";
+import { createPlayService, DEFAULT_TRACKS, PLAY_STORAGE_KEY, PLAY_TOKEN_URL, storeDeveloperId, summarizeApp } from "../src/play.mjs";
 
 const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privateKey = pair.privateKey.export({ type: "pkcs8", format: "pem" });
@@ -573,4 +573,122 @@ test("an app snapshot for an update run carries the linked package's store statu
   assert.equal(JSON.stringify(snapshot).includes("PRIVATE KEY"), false);
   await assert.rejects(h.service.appSnapshot({ accountId: account.id, packageName: "com.other.app" }), /등록된 패키지/);
   await assert.rejects(h.service.appSnapshot({ accountId: "missing", packageName: "com.example.app" }), /계정/);
+});
+
+// ---- apps transferred to another registered developer account ----
+const OLD_DEV = "1000000000000000001", NEW_DEV = "2000000000000000002";
+const storePage = id => `<a href="/store/apps/dev?id=${id}">Dev</a><a href="/store/apps/dev?id=9999999999999999999">Other</a>`;
+/** One key that sees every app of both accounts, as when it is invited to both. `owners`: package -> developer id. */
+async function twoAccounts({ owners, oldPackages = ["com.example.moved", "com.example.kept"], newPackages = ["com.example.own"] }) {
+  const pages = { fail: false };
+  const h = harness(async url => {
+    if (url === PLAY_TOKEN_URL) return response({ access_token: "test-access-token", expires_in: 3600 });
+    if (url.startsWith("https://play.google.com/")) {
+      if (pages.fail) throw new Error("offline");
+      const id = owners[new URL(url).searchParams.get("id")];
+      return { ok: Boolean(id), status: id ? 200 : 404, text: async () => storePage(id) };
+    }
+    if (url.includes("apps:search")) return response({ apps: ["moved", "kept", "own"].map(name => ({ packageName: "com.example." + name, displayName: name })) });
+    return response({ releases: [release()] });
+  });
+  const from = await h.account({ name: "Old", developerId: OLD_DEV, packages: oldPackages });
+  return { ...h, pages, owners, from, join: () => h.account({ name: "New", developerId: NEW_DEV, packages: newPackages }) };
+}
+const listed = async (service, id) => (await service.list()).accounts.find(account => account.id === id);
+const names = account => account.apps.map(app => app.packageName).sort();
+
+test("the store page names an owner only through its first link, and only by id", () => {
+  assert.equal(storeDeveloperId(storePage(NEW_DEV)), NEW_DEV);
+  assert.equal(storeDeveloperId('<a href="/store/apps/developer?id=Someone">x</a>' + storePage(NEW_DEV)), null);
+  assert.equal(storeDeveloperId("<html></html>"), null);
+  assert.equal(storeDeveloperId(null), null);
+});
+
+test("an app transferred to another registered account moves there even though the old key still reads it", async () => {
+  const h = await twoAccounts({ owners: { "com.example.moved": OLD_DEV, "com.example.kept": OLD_DEV } });
+  await h.service.check({ accountId: h.from.id, force: true });
+  const to = await h.join();
+  h.owners["com.example.moved"] = NEW_DEV;
+  const before = h.calls.length;
+  const result = await h.service.check({ accountId: h.from.id, force: true });
+  assert.deepEqual(result.moved, [{ packageName: "com.example.moved", name: "moved", accountName: "New" }]);
+  assert.deepEqual([result.packages, names(result)], [["com.example.kept"], ["com.example.kept"]]);
+  const owner = await listed(h.service, to.id);
+  assert.deepEqual(owner.packages, ["com.example.own", "com.example.moved"]);
+  assert.equal(owner.checkedAt, null);
+  assert.equal(owner.apps[0].tracks[0].releases[0].state, "published");
+  assert.ok(owner.apps[0].tracks.every(track => track.stale), "the last observation is kept but not presented as fresh");
+  const calls = h.calls.slice(before);
+  assert.ok(!calls.some(call => call.url.includes("com.example.moved/tracks")), "no release quota is spent on an app of another account");
+  const store = calls.filter(call => call.url.startsWith("https://play.google.com/"));
+  assert.ok(store.length && store.every(call => call.method === "GET" && !call.headers), "the store page is read without credentials");
+  await assert.rejects(h.service.submissionAccount({ accountId: h.from.id, developerId: OLD_DEV, packageName: "com.example.moved", track: "production" }), /등록되어 있지 않습니다/);
+  assert.equal((await h.service.submissionAccount({ accountId: to.id, developerId: NEW_DEV, packageName: "com.example.moved", track: "production" })).accountId, to.id);
+  const checked = await h.service.check({ accountId: to.id, force: true });
+  assert.deepEqual([names(checked), checked.moved], [["com.example.moved", "com.example.own"], undefined]);
+});
+
+test("an app whose owner is unknown, unregistered or unreadable stays where it is", async () => {
+  const h = await twoAccounts({ owners: { "com.example.kept": "3000000000000000003" } });
+  await h.join();
+  for (const fail of [false, true]) {
+    h.pages.fail = fail;
+    const result = await h.service.check({ accountId: h.from.id, force: true });
+    assert.deepEqual([names(result), result.packages, result.moved], [["com.example.kept", "com.example.moved"], ["com.example.moved", "com.example.kept"], undefined]);
+  }
+});
+
+test("an account that lists every visible app leaves out the other account's apps, also when the store page later fails", async () => {
+  const h = await twoAccounts({ owners: { "com.example.moved": NEW_DEV, "com.example.kept": OLD_DEV, "com.example.own": NEW_DEV }, oldPackages: [] });
+  const to = await h.join();
+  assert.deepEqual(names(await h.service.check({ accountId: h.from.id, force: true })), ["com.example.kept"]);
+  h.pages.fail = true;
+  assert.deepEqual(names(await h.service.check({ accountId: h.from.id, force: true })), ["com.example.kept"]);
+  assert.deepEqual((await listed(h.service, to.id)).packages, ["com.example.own"], "an app the old account never listed is not added");
+});
+
+test("checking both accounts at once neither blocks nor loses the moved app", async () => {
+  const h = await twoAccounts({ owners: { "com.example.moved": NEW_DEV, "com.example.own": OLD_DEV }, newPackages: ["com.example.own", "com.example.stays"] });
+  const to = await h.join();
+  await Promise.all([h.service.check({ accountId: h.from.id, force: true }), h.service.check({ accountId: to.id, force: true })]);
+  assert.deepEqual([(await listed(h.service, h.from.id)).packages, (await listed(h.service, to.id)).packages],
+    [["com.example.kept", "com.example.own"], ["com.example.stays", "com.example.moved"]]);
+});
+
+test("a single account never asks the store page", async () => {
+  const h = await twoAccounts({ owners: {} });
+  await h.service.check({ accountId: h.from.id, force: true });
+  assert.ok(!h.calls.some(call => call.url.startsWith("https://play.google.com/")));
+});
+
+// ---- the releases quota, which Google reports as a 403 ----
+const quotaError = () => response({ error: { code: 403, message: "Listing releases quota exceeded. private-detail" } }, 403);
+function quotaHarness(allowed) {
+  let reads = 0, h;
+  h = harness(async url => {
+    if (url === PLAY_TOKEN_URL) return response({ access_token: "test-access-token", expires_in: 3600 });
+    if (url.includes("apps:search")) return response({ apps: [{ packageName: "com.example.app", displayName: "Example" }] });
+    return allowed(++reads) ? response({ releases: [release()] }) : quotaError();
+  }, { sleep: async ms => { h.tick(ms); } });
+  return { ...h, reads: () => reads };
+}
+
+test("a release read over the quota waits and is read again", async () => {
+  const h = quotaHarness(read => read > 5);
+  const account = await h.account({ packages: ["com.example.app"] });
+  const result = await h.service.check({ accountId: account.id, force: true });
+  assert.equal(result.error, null);
+  assert.ok(result.apps[0].tracks.every(track => !track.error && !track.stale));
+});
+
+test("a quota that stays used up ends the check, says it is not a permission problem and stops asking", async () => {
+  const h = quotaHarness(() => false);
+  const packages = Array.from({ length: 30 }, (_, index) => "com.example.app" + index);
+  const account = await h.account({ packages });
+  const result = await h.service.check({ accountId: account.id, force: true });
+  assert.equal(result.error.code, "quota");
+  assert.match(result.error.message, /권한 문제가 아닙니다/);
+  assert.ok(!JSON.stringify(result).includes("private-detail"));
+  assert.ok(result.apps.every(app => app.tracks.every(track => track.error.code === "quota")));
+  assert.ok(h.reads() < 60, "120 tracks are not each asked again: " + h.reads());
 });

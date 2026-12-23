@@ -12,6 +12,7 @@ export const DEFAULT_TRACKS = Object.freeze(["production", "beta", "alpha", "int
 export const PLAY_STORAGE_KEY = "toris-neon.play.accounts.v1";
 export const PLAY_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REPORTING_URL = "https://playdeveloperreporting.googleapis.com/v1beta1/apps:search";
+const STORE_URL = "https://play.google.com/store/apps/details?id=";
 const PUBLISHER_URL = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications";
 const SCOPES = "https://www.googleapis.com/auth/androidpublisher https://www.googleapis.com/auth/playdeveloperreporting";
 const MAX_KEY_BYTES = 65536;
@@ -19,10 +20,22 @@ const MAX_PACKAGES = 200;
 const MAX_PAGES = 20;
 const CACHE_TTL_MS = 3600000;
 const REQUEST_TIMEOUT_MS = 15000;
+// Google answers 403, not 429, when releases are listed too fast, not always for a short time: a key once read on slowly, once stayed blocked over 12 minutes (2026-12; undocumented).
+const QUOTA_RETRY_MS = 3000;
+const QUOTA_WAIT_MS = 45000; // longest one check waits before it leaves the rest for later
 const secretKey = id => `play.service-account.${id}`;
 const cacheKey = id => `toris-neon.play.cache.v1.${id}`;
 const text = (value, limit = 200) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, limit);
 const clone = value => structuredClone(value);
+
+/**
+ * The 19-digit id of the developer a public store page names, or null. Only the page's first developer
+ * link counts. A developer without a developer page is linked by name instead of id and stays unknown.
+ */
+export function storeDeveloperId(html) {
+  const link = /href="\/store\/apps\/(dev|developer)\?id=([^"&]+)/.exec(String(html ?? ""));
+  return link?.[1] === "dev" && developerIdPattern.test(link[2]) ? link[2] : null;
+}
 const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const developerIdPattern = /^\d{19}$/;
 
@@ -102,10 +115,11 @@ export function summarizeApp(tracks) {
   return { status, production: productionStatus(tracks), published, needsAttention: incomplete || ["rejected", "approved_not_published", "draft", "unknown"].includes(status) };
 }
 
-function httpError(status, retryAfterMs = 0, auth = false) {
+function httpError(status, retryAfterMs = 0, auth = false, quota = false) {
   if (status === 429) return new PlayError("rate_limited", "Google Play rate limit reached. Cached observations are retained; wait before checking again.", { status, retryAfterMs: Math.max(60000, retryAfterMs) });
   if (auth) return new PlayError("authentication", "Google could not authenticate this service account. Check the key and Google API access.", { status });
   if (status === 401) return new PlayError("authentication", "Google rejected the access token. Check the service account credentials.", { status });
+  if (status === 403 && quota) return new PlayError("quota", "Google Play 조회 한도를 넘어 일부 트랙을 읽지 못했습니다. 권한 문제가 아닙니다. 이전 관측값을 유지합니다. 시간을 두고 다시 점검해 주세요.", { status });
   if (status === 403) return new PlayError("permission", "Google denied access. Enable the Play APIs and grant this service account access in Play Console.", { status });
   if (status === 404) return new PlayError("not_found", "Google could not find this package or track. Check its configured name and account access.", { status });
   return new PlayError("google_error", `Google Play returned HTTP ${status}. Previous observations are retained.`, { status });
@@ -117,13 +131,13 @@ function httpError(status, retryAfterMs = 0, auth = false) {
  * All cache and credential values stay local to Orca. Panel responses never include the key/email/path/token.
  */
 export function createPlayService({ storage, secrets, fetch: fetcher = globalThis.fetch, now = Date.now,
-  readCredentialFile, requestTimeoutMs = REQUEST_TIMEOUT_MS, cacheTtlMs = CACHE_TTL_MS } = {}) {
+  sleep = ms => new Promise(done => setTimeout(done, ms)), readCredentialFile, requestTimeoutMs = REQUEST_TIMEOUT_MS, cacheTtlMs = CACHE_TTL_MS } = {}) {
   if (!storage?.get || !storage?.set || !secrets?.get || !secrets?.set || !secrets?.delete || !secrets?.protection) {
     throw new PlayError("adapter", "Play Check needs Orca storage and protected secrets support.");
   }
   const tokens = new Map();
   const checks = new Map();
-  const activeChecks = new Set();
+  const activeChecks = new Map(); // account id -> the observation work in progress
   const cooldowns = new Map();
   let mutation = Promise.resolve();
   let activeRequests = 0;
@@ -222,11 +236,51 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
       if (!response.ok) {
         const retry = response.headers?.get?.("retry-after");
         const delay = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : retry ? Math.max(0, Date.parse(retry) - now()) : 0;
-        throw httpError(response.status, Number.isFinite(delay) ? delay : 0, auth);
+        // Only whether it is a quota error is kept from Google's text; the text itself is never shown.
+        const quota = response.status === 403 && /quota/i.test(String((await response.json().catch(() => null))?.error?.message ?? ""));
+        throw httpError(response.status, Number.isFinite(delay) ? delay : 0, auth, quota);
       }
       if (response.status === 204) return {};
       try { const value = await response.json(); if (!isRecord(value)) throw new Error(); return value; }
       catch { throw new PlayError("invalid_response", "Google returned an invalid JSON response."); }
+    });
+  }
+  /** Which developer account owns a published app. No API says so, and a key invited to two accounts still reads an app moved between them. */
+  async function storeOwner(packageName) {
+    return limited(async () => {
+      try {
+        const page = await fetcher(STORE_URL + encodeURIComponent(packageName), { method: "GET", redirect: "error", signal: AbortSignal.timeout(requestTimeoutMs) });
+        return page.ok ? storeDeveloperId(await page.text()) : null;
+      } catch { return null; } // unknown, never "not ours": the app stays where it is
+    });
+  }
+  /** Moves apps another registered account now owns, with their last observations, to that account. */
+  function handOver(fromId, found) {
+    return serialized(async () => {
+      const ownerIds = [...new Set(found.map(move => move.ownerId))];
+      // A check of the new owner that is still running would write its cache over this one.
+      await Promise.all(ownerIds.map(id => activeChecks.get(id)?.catch(() => {})));
+      const accounts = await loadAccounts();
+      const moves = found.filter(move => accounts.some(account => account.id === move.ownerId)); // an owner removed meanwhile takes nothing
+      const given = id => moves.filter(move => move.ownerId === id);
+      for (const id of new Set(moves.map(move => move.ownerId))) {
+        const cache = await loadCache(id), known = new Set((cache.apps ?? []).map(app => app.packageName));
+        const added = given(id).filter(({ app }) => !known.has(app.packageName))
+          .map(({ app }) => ({ ...app, tracks: (app.tracks ?? []).map(track => ({ ...track, stale: true })) }));
+        if (added.length) await storeCache(id, { ...cache, checkedAt: null, apps: [...(cache.apps ?? []), ...added] });
+      }
+      const gone = new Set(moves.map(({ app }) => app.packageName));
+      const packagesOf = account => {
+        // An empty list means every app the key sees, less the ones other accounts own.
+        if (account.id === fromId) return account.packages.filter(name => !gone.has(name));
+        return account.packages.length ? [...new Set([...account.packages, ...given(account.id).map(({ app }) => app.packageName)])] : account.packages;
+      };
+      const next = accounts.map(account => {
+        const packages = packagesOf(account);
+        return packages.length === account.packages.length ? account : { ...account, packages, updatedAt: iso() };
+      });
+      if (next.some((account, index) => account !== accounts[index])) await saveAccounts(next);
+      return moves.map(({ app, ownerId }) => ({ packageName: app.packageName, name: app.name, accountName: accounts.find(account => account.id === ownerId)?.name ?? null }));
     });
   }
   async function tokenFor(account) {
@@ -288,7 +342,7 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
       throw error;
     }
   }
-  async function performCheck(accountId, force) {
+  async function performCheck(accountId, force, moves) {
     const account = await getAccount(accountId);
     const before = await loadCache(accountId);
     const cachedView = accountView(account, before);
@@ -319,9 +373,31 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
     }
     const chosen = new Map(discovered.map(app => [app.packageName, app]));
     // Explicit package names are an allowlist; an empty list inspects every discovered app.
-    const candidates = (account.packages.length ? account.packages.map(packageName => chosen.get(packageName) ?? { packageName, name: packageName })
+    const visible = (account.packages.length ? account.packages.map(packageName => chosen.get(packageName) ?? { packageName, name: packageName })
       : [...chosen.values()]).slice(0, MAX_PACKAGES);
+    const others = account.developerId ? (await loadAccounts()).filter(item => item.id !== accountId && item.developerId) : [];
+    const owners = Object.fromEntries(!others.length ? [] : await Promise.all(visible.map(async ({ packageName }) =>
+      [packageName, await storeOwner(packageName) ?? before.owners?.[packageName] ?? null])));
+    const newOwner = app => others.find(item => item.developerId === owners[app.packageName]);
+    const candidates = visible.filter(app => !newOwner(app));
+    const observed = app => before.apps?.find(item => item.packageName === app.packageName);
+    // An app this account never listed has nothing to move: its key merely sees it.
+    moves.push(...visible.filter(app => newOwner(app) && (observed(app) || account.packages.includes(app.packageName)))
+      .map(app => ({ ownerId: newOwner(app).id, app: observed(app) ?? { ...app, tracks: [] } })));
     let stopError = null;
+    let quotaEnds = null;
+    const readPatiently = async (packageName, track) => {
+      for (;;) {
+        if (stopError) throw stopError;
+        try { return await readReleases(account, packageName, track, bearer); }
+        catch (error) {
+          if (error.code !== "quota") throw error;
+          quotaEnds ??= now() + QUOTA_WAIT_MS;
+          if (now() + QUOTA_RETRY_MS > quotaEnds) { stopError ??= error; throw error; }
+          await sleep(QUOTA_RETRY_MS);
+        }
+      }
+    };
     const jobs = candidates.flatMap(app => account.tracks.map(track => ({ app, track })));
     const outcomes = new Array(jobs.length);
     let index = 0;
@@ -330,8 +406,7 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
         const slot = index++, { app, track } = jobs[slot];
         const old = before.apps?.find(item => item.packageName === app.packageName)?.tracks?.find(item => item.track === track);
         try {
-          if (stopError) throw stopError;
-          const releases = await readReleases(account, app.packageName, track, bearer);
+          const releases = await readPatiently(app.packageName, track);
           outcomes[slot] = { track, releases, observedAt: iso(), attemptedAt: at, stale: false, error: null };
         } catch (error) {
           if (error.status === 401 || error.retryAfterMs) stopError ??= error;
@@ -342,7 +417,7 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
     const apps = candidates.map((app, position) => ({ ...app, tracks: outcomes.slice(position * account.tracks.length, (position + 1) * account.tracks.length) }));
     const incomplete = discovery.error || apps.some(app => app.tracks.some(track => track.error));
     const after = { version: 1, attemptedAt: at, checkedAt: incomplete ? before.checkedAt ?? null : iso(),
-      discovery, apps, error: discovery.error ?? (stopError ? publicError(stopError) : incomplete ? { code: "partial", message: "Some tracks could not be checked. Their previous observations are shown as stale." } : null) };
+      discovery, apps, owners, error: discovery.error ?? (stopError ? publicError(stopError) : incomplete ? { code: "partial", message: "Some tracks could not be checked. Their previous observations are shown as stale." } : null) };
     await storeCache(accountId, after);
     return accountView(account, after);
   }
@@ -464,9 +539,13 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
       if (checks.has(accountId)) return checks.get(accountId);
       // Earlier edits finish first. Only a check that has started can block a later edit.
       const work = mutation.then(async () => {
-        activeChecks.add(accountId);
-        try { return await performCheck(accountId, Boolean(force)); }
-        finally { activeChecks.delete(accountId); }
+        const moves = [], observing = performCheck(accountId, Boolean(force), moves);
+        activeChecks.set(accountId, observing);
+        let view;
+        try { view = await observing; } finally { activeChecks.delete(accountId); }
+        if (!moves.length) return view;
+        const moved = await handOver(accountId, moves);
+        return { ...accountView(await getAccount(accountId), await loadCache(accountId)), moved };
       });
       checks.set(accountId, work);
       try { return await work; } finally { checks.delete(accountId); }
