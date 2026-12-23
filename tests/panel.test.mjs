@@ -457,6 +457,17 @@ test('state event bursts render once per frame and ignore older revisions withou
   assert.ok(h.app.innerHTML.includes('value="project-1"'),'partial summary must preserve the project catalog');
 });
 
+test('a state too big to push is read back as a summary and rendered',async()=>{
+  const state=baseState();state.runs=[workflow()];
+  const latest={version:1,revision:2,runs:[{...workflow(),goal:'다시 읽은 결과'}],archivedRuns:[]};
+  const h=await harness({state,responses:{'state.summary':()=>copy(latest)}});await h.flushFrames();
+  h.events.get('state.changed')({tooLarge:true,revision:2});
+  await new Promise(resolve=>setImmediate(resolve));await h.flushFrames();
+  assert.equal(h.requests('state.summary').length,1);
+  assert.equal(h.requests('state.get').length,1,'the host catalog is not read again');
+  assert.ok(h.app.innerHTML.includes('다시 읽은 결과'));
+});
+
 test('studio event bursts coalesce detail requests and render the latest revision',async()=>{
   const state=baseState();state.runs=[workflow()];
   const h=await harness({state});

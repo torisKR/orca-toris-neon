@@ -980,6 +980,19 @@ test('audit: unrelated and duplicate agent events do not rewrite persisted runs'
   assert.equal(h.writeCount(), beforeDuplicate);
 });
 
+test('a state too big for a panel message is announced, not dropped, and state.summary carries it', async (t) => {
+  const h = harness();
+  t.after(() => h.runtime.dispose());
+  await h.create(undefined, { goal: '작은 실행' });
+  assert.equal(h.posts.findLast((post) => post.name === 'state.changed').value.runs.length, 1, 'a small state is pushed whole');
+  for (let index = 0; index < 16; index++) await h.create(undefined, { goal: index + '가'.repeat(5_900), requestId: 'big-' + index });
+  const pushed = h.posts.findLast((post) => post.name === 'state.changed').value;
+  const summary = await h.runtime.handlers['state.summary']();
+  assert.deepEqual(pushed, { tooLarge: true, revision: summary.revision });
+  assert.ok(Buffer.byteLength(JSON.stringify(summary)) > 256 * 1024);
+  assert.deepEqual(summary, h.runtime.getState({ view: 'summary' }));
+});
+
 test('new agent records and matching live checks reach the panel without rewriting runs', async (t) => {
   let clock = NOW;
   const h = harness({ now: () => clock });

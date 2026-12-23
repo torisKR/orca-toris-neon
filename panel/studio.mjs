@@ -21,6 +21,7 @@ import { observeRuns, stagesOf, runBanner, workshop, station, refreshRails } fro
 import { attention, runRows, desks, teamRoom, chip, teamCard, workspaceRoom, miniPath } from './pixelrooms.mjs';
 import { liveSessions } from './livesessions.mjs';
 import { tickPixels, startTicker } from './pixeltick.mjs';
+import { followState } from './statepull.mjs';
 import { scopeField, scopeLine, profileField, modelPlan, fallbackLine, redoVisualInput } from './runplan.mjs';
 const app = document.querySelector('#app');
 const toastEl = document.querySelector('#toast');
@@ -773,11 +774,10 @@ app.addEventListener('submit',async event=>{
   }
 });
 if(bridge?.plugin) {
-  bridge.plugin.on('state.changed',state=>{
+  bridge.plugin.on('state.changed',followState({read:()=>request('state.summary'),accept:state=>{
     if(!acceptState(state))return;
-    scheduleRender();
-    if(ui.tab==='studio'&&!ui.newRun)scheduleDetail();
-  });
+    scheduleRender();if(ui.tab==='studio'&&!ui.newRun)scheduleDetail();
+  }}));
   bridge.plugin.on('workspace.agents.changed',refreshWorkspaceAgents);
   let focusEvents;
   function connectFocus() {

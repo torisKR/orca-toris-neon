@@ -59,6 +59,7 @@ const CONTINUE_DELAYS_MS = [15_000, 60_000, 180_000];
 const MAX_CONTINUATIONS = CONTINUE_DELAYS_MS.length;
 const CONTINUE_PROMPT = '이전 턴이 오류로 중단됐습니다. 같은 작업 지시를 이어서 완료하고 보고서를 저장하세요.';
 const RECEIPT_TURN_MARGIN_MS = 1000;
+const PANEL_MESSAGE_BYTES = 250_000; // Orca's limit is 256 KiB; the rest is room for its envelope
 const DECISION_NUDGE_DELAY_MS = 5000;
 const UNREADY_RETRY_SAFE = '아무 지시도 입력하지 않았고 터미널은 닫혔으므로 이 단계를 다시 시도해도 안전합니다.';
 // Hosts can finish later after these; anything else with no workspace of the reserved name failed.
@@ -280,8 +281,13 @@ export function createRuntime({ orca, now = Date.now, receiptRoot = path.join(ho
     });
     return projected;
   };
+  // Orca drops a bigger message with only a log line, so the panel is told to read it (panel/statepull.mjs).
   const postState = () => {
-    try { orca.panels?.post('state.changed', jsonValue(stateView('summary'))); } catch {}
+    try {
+      const summary = jsonValue(stateView('summary'));
+      const tooLarge = Buffer.byteLength(JSON.stringify(summary)) > PANEL_MESSAGE_BYTES;
+      orca.panels?.post('state.changed', tooLarge ? { tooLarge, revision: summary.revision } : summary);
+    } catch {}
   };
   const publishObservation = () => { state.revision += 1; postState(); };
   const invalidateWorkspaceAgents = () => {
@@ -996,6 +1002,7 @@ export function createRuntime({ orca, now = Date.now, receiptRoot = path.join(ho
   const handlers = {
     'workspace.agents': async () => (await catalogRead('agents.list'))?.agents ?? [],
     'workspace.live': async () => (await catalogRead('workspace.list'))?.workspaces ?? [],
+    'state.summary': async () => stateView('summary'), // no host reads: the panel asks for it on every change
     'state.get': async (input = {}) => {
       // Read-only views must remain responsive while a serialized host launch is
       // pending. Every visible launch intent has already been reserved in state.

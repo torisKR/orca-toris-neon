@@ -45,7 +45,7 @@ Toris Neon은 Orca 네이티브 패널, 순수 상태 엔진, 실제 호스트 �
 
 summary에서는 노드의 `history`, 보고서의 `evidence`, 실행의 `events`·`acceptedReports`를 전송하지 않습니다. 대신 근거 개수·통과 단계 수와 현재 `active`/`pendingReceipt` nonce에 해당하는 배정 작업을 제공합니다. 결과 영수증에는 `path`, `at`, `phase`, `artifactCount`가 남습니다. 전체 근거는 `runs.get`과 full 응답으로 확인합니다. 토큰 원장(`usage`)도 summary에서 빠지고, 대신 계산된 요약 `tokenUsage`(합계·재시도·단계 미분류·세션 누계·단계별 작업/검토·범위·마지막 확인)를 실행과 보관 실행마다 보냅니다.
 
-저장할 때 증가하는 `revision`을 포함한 summary를 `state.changed`로 알립니다. 관련 없는 에이전트 이벤트나 의미 없는 동일 상태 반복으로 전체 기록을 다시 저장하지 않습니다. 실행 시작 요청이 대기 중이어도 상태·상세 조회는 외부 실행 완료를 기다리지 않습니다.
+저장할 때 증가하는 `revision`을 포함한 summary를 `state.changed`로 알립니다. summary가 Orca의 패널 메시지 한도(256 KiB)에 가까우면 `{tooLarge: true, revision}`만 보내고, 패널이 `state.summary`(호스트 목록 없는 summary)로 다시 읽습니다. 관련 없는 에이전트 이벤트나 의미 없는 동일 상태 반복으로 전체 기록을 다시 저장하지 않습니다. 실행 시작 요청이 대기 중이어도 상태·상세 조회는 외부 실행 완료를 기다리지 않습니다.
 
 ### 표시용 호스트 정보 캐시
 
@@ -367,6 +367,7 @@ await window.orca.plugin.request("runs.approve", {
 
 | 요청 | 주요 입력 | 결과·동작 |
 |---|---|---|
+| `state.summary` | 없음 | 실행 summary만. 호스트를 조회하지 않음 |
 | `state.get` | view?: summary/full/timeline, forceHost? | 선택한 실행 응답 범위 + 프로젝트·작업 공간·에이전트·경고. 기본 full |
 | `runs.get` | runId | 활성·보관 실행 하나의 전체 상세 |
 | `runs.create` | goal, projectId, template?(new-app/improve/diagnose), kind?, options?, playLink?, fromDiagnosis?, parentRunId?, requestId?, instructions/description(단계별), assignments, 제한 설정 | 실행 계획 저장. 같은 requestId·같은 진단 후보는 기존 실행을 돌려줌. 아직 실행하지 않음 |
