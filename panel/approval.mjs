@@ -4,9 +4,11 @@
  */
 import { e, options } from './kit.mjs';
 import { catalogApprovalForm } from './newflow.mjs';
+import { isIosRun, iosApprovalForm } from './iosrelease.mjs';
 
 export function stageApprovalForm(item, node, { accounts: submissionAccounts, draft, accountValue: playAccountValue }) {
   if(node.humanApproval)return catalogApprovalForm(item,node,{draft:(name,fallback)=>draft('catalog-approval',name,fallback)});
+  if(isIosRun(item))return iosApprovalForm(item,node,{draft});
   const canSubmit=submissionAccounts.length>0;
   const actual=canSubmit&&draft('approval','actualSubmission',false);
   const required=actual?'required':'';

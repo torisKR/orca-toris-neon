@@ -36,7 +36,7 @@ test('no release link, a failed report or an unreadable file: nothing is recorde
   assert.equal(await recordReleaseBinary(run([node]), node, { outcome: 'passed', phase: 'work' }, { read: reader(identity()), at: AT }), null);
   assert.equal(await recordReleaseBinary(run([node]), node, { outcome: 'failed', phase: 'work', releaseLink: link() }, { read: reader(identity()), at: AT }), null);
   const broken = async () => { throw new Error('zip 형식(AAB/APK)이 아닙니다.'); };
-  await assert.rejects(recordReleaseBinary(run([node]), node, { outcome: 'passed', phase: 'work', releaseLink: link() }, { read: broken, at: AT }), /AAB\/APK로 읽지 못했습니다.*zip/);
+  await assert.rejects(recordReleaseBinary(run([node]), node, { outcome: 'passed', phase: 'work', releaseLink: link() }, { read: broken, at: AT }), /AAB\/APK\/IPA로 읽지 못했습니다.*zip/);
 });
 
 test('the uploaded file must be the same build as an earlier link with the same versionCode, signed by the same key', async () => {

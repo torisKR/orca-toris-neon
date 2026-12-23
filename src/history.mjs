@@ -63,6 +63,8 @@ export function displayPath(file, { workspacePath, receiptRoot, runId }) {
 
 const verdict = (report) => report ? { outcome: report.outcome ?? null, ...(report.failureClass ? { failureClass: report.failureClass } : {}) } : null;
 const list = (value) => Array.isArray(value) ? value : [];
+/** An App Store target's version and whether it is a first release; Play targets have neither. */
+const ios = ({ versionName, releaseKind, liveVersion }) => versionName ? { versionName, ...(releaseKind ? { releaseKind, liveVersion: liveVersion ?? null } : {}) } : {};
 function stageOf(node, context, thumbnails) {
   const report = node.report ?? null, evidence = list(report?.evidence);
   const link = report?.releaseLink;
@@ -79,10 +81,10 @@ function stageOf(node, context, thumbnails) {
       ...(thumbnails['changed:' + node.id + ':' + item.path] ? { changed: true } : {}),
       ...(thumbnails['missing:' + node.id + ':' + item.path] ? { thumbnailMissing: thumbnails['missing:' + node.id + ':' + item.path] } : {}),
     })),
-    submission: submission ? { packageName: submission.packageName, track: submission.track, versionCode: String(submission.versionCode) } : null,
+    submission: submission ? { packageName: submission.packageName, track: submission.track, ...ios(submission), versionCode: String(submission.versionCode) } : null,
     // A link's artifact is workspace-relative (src/releaselink.mjs), not a result-folder file.
-    releaseLink: link ? { commit: link.commit, artifact: path.isAbsolute(String(link.artifact)) ? displayPath(link.artifact, context) : link.artifact, packageName: link.packageName, track: link.track, versionCode: String(link.versionCode),
-      ...(link.binary ? { binary: { format: link.binary.format, sha256: link.binary.sha256, packageName: link.binary.packageName, versionCode: link.binary.versionCode,
+    releaseLink: link ? { commit: link.commit, artifact: path.isAbsolute(String(link.artifact)) ? displayPath(link.artifact, context) : link.artifact, packageName: link.packageName, track: link.track, ...ios(link), versionCode: String(link.versionCode),
+      ...(link.binary ? { binary: { format: link.binary.format, sha256: link.binary.sha256, packageName: link.binary.packageName, ...ios(link.binary), versionCode: link.binary.versionCode,
         signingCertSha256: link.binary.signingCertSha256 ?? null, checkedAt: link.binary.checkedAt ?? null } } : {}) } : null,
   };
 }

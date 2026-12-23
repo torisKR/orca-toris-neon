@@ -2,9 +2,11 @@ import { createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { compareVersions } from './iosrelease.mjs';
 
 /**
- * App Store tab: apps and the review state of their versions, read with an App Store Connect API key.
+ * App Store tab: apps, the review state of their versions (first release or update) and their TestFlight
+ * builds, read with an App Store Connect API key. Also the account and app an iOS release run is approved for.
  * GET-only, one fixed host. The key lives in the OS keyring; no answer of this service carries it.
  * https://developer.apple.com/documentation/appstoreconnectapi/get-v1-apps
  */
@@ -13,7 +15,10 @@ const API = 'https://api.appstoreconnect.apple.com/v1/';
 // shortcut: 50 versions per app is the API's cap for included ones; read /apps/{id}/appStoreVersions if an app ever has more.
 const APPS_URL = API + 'apps?limit=200&include=appStoreVersions&limit[appStoreVersions]=50&fields[apps]=name,bundleId,appStoreVersions' +
   '&fields[appStoreVersions]=versionString,appVersionState,appStoreState,platform,createdDate';
-const MAX_KEY_BYTES = 16384, MAX_PAGES = 10, SHOWN_VERSIONS = 4, TOKEN_SECONDS = 600, TIMEOUT_MS = 20000;
+// Unexpired builds only (Apple expires them after 90 days). 50 a page: Apple includes at most 50 beta details per answer.
+const BUILDS_URL = API + 'builds?limit=50&sort=-uploadedDate&filter[expired]=false&include=app,preReleaseVersion,buildBetaDetail&fields[apps]=bundleId' +
+  '&fields[builds]=version,uploadedDate,expirationDate,processingState,app,preReleaseVersion,buildBetaDetail&fields[preReleaseVersions]=version,platform&fields[buildBetaDetails]=internalBuildState,externalBuildState';
+const MAX_KEY_BYTES = 16384, MAX_PAGES = 10, SHOWN_VERSIONS = 4, SHOWN_BUILDS = 3, TOKEN_SECONDS = 600, TIMEOUT_MS = 20000;
 const secretKey = (id) => 'appstore.api-key.' + id;
 const cacheKey = (id) => 'toris-neon.appstore.cache.v1.' + id;
 const line = (value, limit = 120) => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, limit) : '';
@@ -36,6 +41,19 @@ export function appStatuses(versions) {
     return [...(live === 0 || !own.length ? [] : [versionStatus(own[0].state)]), ...(live < 0 ? [] : [versionStatus(own[live].state)])];
   });
   return found.length ? [...new Set(found)] : ['draft'];
+}
+
+const wasLive = ({ state }) => ['published', 'removed'].includes(versionStatus(state)) || state.startsWith('REPLACED_WITH_NEW');
+/**
+ * Per platform, from every version newest first: the version going out (or the live one when nothing is),
+ * whether it is the app's first release or an update, and the live version it replaces or replaced.
+ */
+export function appReleases(versions) {
+  return [...new Set(versions.map((item) => item.platform))].map((platform) => {
+    const own = versions.filter((item) => item.platform === platform), [current] = own;
+    const previous = own.find((item) => item !== current && wasLive(item));
+    return { platform, version: current.version, state: current.state, kind: previous ? 'update' : 'new', previous: previous?.version ?? null, live: own.find(wasLive)?.version ?? null };
+  });
 }
 
 /** A fastlane API key JSON, or Apple's .p8 with its key id (also read from AuthKey_<id>.p8) and issuer id. */
@@ -73,12 +91,24 @@ function httpError(status, body) {
 function appsOf(page) {
   const included = new Map((page.included ?? []).filter((item) => item.type === 'appStoreVersions').map((item) => [item.id, item.attributes ?? {}]));
   return (page.data ?? []).filter((item) => /^\d+$/.test(item.id)).map((item) => {
-    const versions = (item.relationships?.appStoreVersions?.data ?? []).map(({ id }) => included.get(id)).filter(Boolean)
+    const all = (item.relationships?.appStoreVersions?.data ?? []).map(({ id }) => included.get(id)).filter(Boolean)
       .map((version) => ({ version: line(version.versionString, 40), platform: line(version.platform, 30), createdAt: line(version.createdDate, 40),
         state: /REMOVED_FROM_SALE$/.test(version.appStoreState ?? '') ? 'REMOVED_FROM_SALE' : line(version.appVersionState ?? version.appStoreState, 60) }))
-      .filter((version) => !version.state.startsWith('REPLACED_WITH_NEW'))
       .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
-    return { id: item.id, name: line(item.attributes?.name) || line(item.attributes?.bundleId), bundleId: line(item.attributes?.bundleId, 200), statuses: appStatuses(versions), versions: versions.slice(0, SHOWN_VERSIONS) };
+    const versions = all.filter((version) => !version.state.startsWith('REPLACED_WITH_NEW'));
+    return { id: item.id, name: line(item.attributes?.name) || line(item.attributes?.bundleId), bundleId: line(item.attributes?.bundleId, 200), statuses: appStatuses(versions), releases: appReleases(all), versions: versions.slice(0, SHOWN_VERSIONS) };
+  });
+}
+
+const OUTSIDE = new Set(['IN_BETA_TESTING', 'WAITING_FOR_BETA_REVIEW', 'IN_BETA_REVIEW', 'BETA_REJECTED', 'BETA_APPROVED', 'READY_FOR_BETA_TESTING']); // external testing has begun or is asked for
+/** [app id, build] of one page of builds, newest upload first. */
+function buildsOf(page) {
+  const included = new Map((page.included ?? []).map((item) => [item.type + ':' + item.id, item.attributes ?? {}]));
+  const related = (item, name) => { const data = item.relationships?.[name]?.data; return data ? included.get(data.type + ':' + data.id) ?? {} : {}; };
+  return page.data.filter((item) => item.relationships?.app?.data?.id).map((item) => {
+    const beta = related(item, 'buildBetaDetail'), train = related(item, 'preReleaseVersion'), { processingState, version, uploadedDate, expirationDate } = item.attributes ?? {};
+    const state = processingState !== 'VALID' ? processingState : OUTSIDE.has(beta.externalBuildState) ? 'EXTERNAL_' + beta.externalBuildState : beta.internalBuildState;
+    return [item.relationships.app.data.id, { version: line(train.version, 40), build: line(version, 40), platform: line(train.platform, 30), state: line(state, 60), uploadedAt: line(uploadedDate, 40), expiresAt: line(expirationDate, 40) }];
   });
 }
 
@@ -92,7 +122,7 @@ export function createAppStoreService({ storage, secrets, fetch: fetcher = globa
   const cache = async (id) => { const saved = await storage.get(cacheKey(id)); return saved?.version === 1 ? saved : { version: 1, apps: [], checkedAt: null, error: null }; };
   const requireKeyring = async () => { if ((await secrets.protection())?.status !== 'os-keyring') throw fail('keyring_unavailable', '운영체제 키 저장소를 쓸 수 없어 API 키를 보관하지 않았습니다.'); };
   const find = async (id) => { const account = (await accounts()).find((item) => item.id === id); if (!account) throw fail('not_found', '연결된 App Store 계정이 아닙니다.'); return account; };
-  const view = async ({ id, name, keyId, issuerId }) => { const { apps, checkedAt, error } = await cache(id); return { id, name, keyId, issuerId, apps, checkedAt, error }; };
+  const view = async ({ id, name, keyId, issuerId }) => { const { apps, checkedAt, error, buildsError = null } = await cache(id); return { id, name, keyId, issuerId, apps, checkedAt, error, buildsError }; };
 
   async function get(url, token) {
     if (!url.startsWith(API)) throw fail('request_rejected', '허용되지 않은 주소라 요청하지 않았습니다.'); // links.next is Apple's text, not ours
@@ -104,21 +134,58 @@ export function createAppStoreService({ storage, secrets, fetch: fetcher = globa
     if (!Array.isArray(body?.data)) throw fail('invalid_response', 'App Store Connect의 응답을 읽지 못했습니다.');
     return body;
   }
-  async function readApps(account) {
+  async function tokenOf(account) {
     const saved = await secrets.get(secretKey(account.id));
     if (!saved) throw fail('credential_unavailable', '보관한 API 키를 찾지 못했습니다. 계정 설정에서 키를 다시 연결해 주세요.');
-    const token = appStoreToken(JSON.parse(saved), now()), apps = [];
-    let url = APPS_URL;
+    return appStoreToken(JSON.parse(saved), now());
+  }
+  async function pages(first, token, read) {
+    const rows = [];
+    let url = first;
     for (let page = 0; url && page < MAX_PAGES; page++) {
       const body = await get(url, token);
-      apps.push(...appsOf(body));
+      rows.push(...read(body));
       url = body.links?.next ?? null;
     }
-    return apps;
+    return rows;
   }
+  /** Apps with their TestFlight builds. A key that may not read builds still gets its apps, with the last known builds and why. */
+  async function readAccount(account, before) {
+    const token = await tokenOf(account);
+    const [apps, builds] = await Promise.all([pages(APPS_URL, token, appsOf), pages(BUILDS_URL, token, buildsOf).catch((error) => ({ error }))]);
+    const known = new Map(before.apps.map((app) => [app.id, app.builds ?? null]));
+    const ofApp = (id) => builds.error ? known.get(id) ?? null : builds.filter(([appId]) => appId === id).slice(0, SHOWN_BUILDS).map(([, build]) => build);
+    return { apps: apps.map((app) => ({ ...app, builds: ofApp(app.id) })), buildsError: builds.error ? (builds.error.appStore ? builds.error.message : '다시 점검해 주세요.') : null };
+  }
+  /** Which release of `app` on iOS this is: its first, or an update of the live version. */
+  const iosRelease = (app) => { const ios = (app.releases ?? []).find((item) => item.platform === 'IOS'); return { releaseKind: ios?.live ? 'update' : 'new', liveVersion: ios?.live ?? null, ios }; };
+  const notFound = (bundleId) => fail('not_found', bundleId + '를 이 App Store 계정에서 찾지 못했습니다. App Store 탭에서 지금 점검을 누르거나, App Store Connect에 앱을 먼저 만드세요.');
 
   return {
     list: async () => ({ accounts: await Promise.all((await accounts()).map(view)) }),
+    /** The iOS apps a run can be linked to or approved for, from the last check. */
+    releaseApps: async () => (await Promise.all((await accounts()).map(view))).flatMap((account) => account.apps.filter((app) => app.releases).map((app) => { // a check older than this field says nothing about releases
+      const { releaseKind, liveVersion } = iosRelease(app);
+      return { accountId: account.id, accountName: account.name, bundleId: app.bundleId, name: app.name, releaseKind, liveVersion };
+    })),
+    /** What a new iOS release run keeps about its app (src/improve.mjs). */
+    appSnapshot: async ({ accountId, bundleId }) => {
+      const account = await find(accountId), { apps, checkedAt } = await cache(account.id), app = apps.find((item) => item.bundleId === bundleId && item.releases);
+      if (!app) throw notFound(bundleId);
+      const { ios, ...release } = iosRelease(app);
+      return { accountId: account.id, accountName: account.name, bundleId, appId: app.id, appName: app.name, ...release,
+        current: ios && ios.version !== ios.live ? { version: ios.version, state: ios.state } : null, observedAt: checkedAt };
+    },
+    /** The approved target's account and app, and its first release or update; `verifyAccess` asks Apple again right before the stage starts. */
+    submissionAccount: async ({ accountId, packageName, versionName }, { verifyAccess = false } = {}) => {
+      const account = await find(accountId);
+      const apps = verifyAccess ? appsOf(await get(APPS_URL + '&filter[bundleId]=' + encodeURIComponent(packageName), await tokenOf(account))) : (await cache(account.id)).apps;
+      const app = apps.find((item) => item.bundleId === packageName && item.releases);
+      if (!app) throw notFound(packageName);
+      const { releaseKind, liveVersion } = iosRelease(app);
+      if (liveVersion && compareVersions(versionName, liveVersion) <= 0) throw fail('invalid_input', 'App Store에 이미 ' + liveVersion + '이 출시돼 있어 ' + versionName + '은 제출할 수 없습니다. 더 높은 버전이 필요합니다.');
+      return { accountId: account.id, accountName: account.name, appId: app.id, appName: app.name, releaseKind, liveVersion };
+    },
     saveAccount: (input = {}) => serialized(async () => {
       const rows = await accounts(), current = input.id ? await find(input.id) : null;
       const name = line(input.name, 80) || current?.name;
@@ -150,7 +217,7 @@ export function createAppStoreService({ storage, secrets, fetch: fetcher = globa
       const work = serialized(async () => {
         const account = await find(accountId), before = await cache(account.id);
         let next;
-        try { next = { version: 1, apps: await readApps(account), checkedAt: iso(), error: null }; }
+        try { next = { version: 1, ...await readAccount(account, before), checkedAt: iso(), error: null }; }
         catch (error) { next = { ...before, error: { code: error.appStore ? error.code : 'unavailable', message: error.appStore ? error.message : '점검을 마치지 못했습니다. 다시 시도해 주세요.' } }; }
         await storage.set(cacheKey(account.id), next);
         return view(account);
@@ -170,6 +237,6 @@ async function readLocalKey(value) {
 }
 
 export const appStoreHandlers = (service) => ({
-  'appstore.list': () => service.list(), 'appstore.check': (input) => service.check(input),
+  'appstore.list': () => service.list(), 'appstore.releaseApps': () => service.releaseApps(), 'appstore.check': (input) => service.check(input),
   'appstore.account.save': (input) => service.saveAccount(input), 'appstore.account.remove': (input) => service.removeAccount(input)
 });

@@ -3,6 +3,7 @@
  * Both render from teams.mjs view models; ctx carries the panel's state and callbacks.
  */
 import { e, badge, button, options, title, descriptions } from './kit.mjs';
+import { iosTargetText } from './iosrelease.mjs';
 import { stageResult } from './result.mjs';
 import { stageTokens, memberTokens } from './tokens.mjs';
 import {
@@ -308,6 +309,7 @@ export function inspector(item, node, ctx) {
     '<p class="muted inspector-desc">' + e(descriptions[node.id] ?? node.title) + '</p>' +
     '<p class="meta">작업 시도 ' + (node.attempts ?? 0) + ' / ' + item.maxAttempts + ' · 검토 시도 ' + (node.reviewAttempts ?? 0) + '</p>' + stageTokens(ctx.tokens, node, item.id);
   const submission = node.approval?.submission;
+  if (submission?.store === 'appstore') html += '<div class="callout"><strong>' + e(iosTargetText(submission)) + '</strong><br>' + e(submission.appName) + ' · ' + e(submission.packageName) + ' · ' + e(submission.accountName) + '</div>';
   if (submission?.developerId) html += '<div class="callout"><strong>' + e(submission.accountName) + ' · ' + e(submission.developerId) + '</strong><br>' + e(submission.packageName) + ' · ' + e(submission.track) + ' · v' + e(submission.versionCode) + '</div>';
   if (node.active) {
     html += '<div class="callout live"><strong>' + e(view.undelivered ? view.agent + ' · 지시 전달 전' : view.phase === 'review' ? view.reviewer + '가 독립 검토 중' : view.worker + '가 작업 중') + '</strong> · ' + sinceWithBudget(view, ctx.now) + ' 경과' +

@@ -483,6 +483,28 @@ test('submission gates require a developer account, package, track, version and 
   assert.equal(h.getRun().nodes[0].approval.sourceFingerprint, 'source-v1');
 });
 
+test('an iOS release run: the approved TestFlight upload is checked with Apple right before the launch and reaches the agent with its kind and versions', async () => {
+  const checks = [], app = { accountId: 'a1', accountName: 'Test Store', appId: '1', appName: 'Water', releaseKind: 'new', liveVersion: null };
+  const h = harness({ resolvePlayAccount: async (target, options) => { checks.push([target.store, options?.verifyAccess ?? false]); return app; } });
+  await h.create(undefined, { template: 'improve', kind: 'ios', goal: 'iOS 버전을 출시합니다.', nodes: undefined });
+  await h.start();
+  const stageOf = (id) => h.getRun().nodes.find((item) => item.id === id);
+  for (let turn = 0; turn < 12 && stageOf('internal').status !== 'awaiting-approval'; turn++) {
+    const job = h.currentJob();
+    h.report(job, job.nodeId === 'identity' && job.phase === 'work' ? { identity: { commit: 'a1b2c3d', stack: 'Flutter', packageName: 'com.example.app', target: sampleTarget() } } : {});
+    await h.done(job);
+  }
+  assert.equal(stageOf('internal').status, 'awaiting-approval');
+  await h.runtime.handlers['runs.approve']({ runId: h.getRun().id, nodeId: 'internal', note: 'com.example.app 1.0.0 (3) 업로드 승인',
+    submission: { store: 'appstore', accountId: 'a1', accountName: 'untrusted', packageName: 'com.example.app', track: 'testflight', versionName: '1.0.0', versionCode: '3' } });
+  await h.runtime.drain();
+  assert.deepEqual([checks[0], ...new Set(checks.slice(1).map(String))], [['appstore', false], 'appstore,true'], 'asked again at the launch and before the brief is typed');
+  assert.equal(h.currentJob().nodeId, 'internal');
+  const text = sendCalls(h).at(-1).input.text + [...h.briefs.values()].at(-1);
+  assert.match(text, /신규 출시 1\.0\.0, 빌드 3/);
+  assert.match(text, /"accountName":"Test Store"/);
+});
+
 test('source drift after concrete submission approval prevents agent launch without an ambiguous intent', async () => {
   const h = harness();
   await h.create([{ id: 'release', title: '출시 검토', deps: [], write: true }]);

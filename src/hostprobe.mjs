@@ -110,11 +110,12 @@ export async function probeHostTools({ exec = defaultExec, io = hostIo, env = pr
     const states = await Promise.all(['platform-tools', 'build-tools'].map((name) => io.exists(path.join(dir, name))));
     return states.includes(true) ? true : states.includes(null) ? null : false;
   };
-  const [macJava, godotApp, jdkDir, sdk] = await Promise.all([
+  const [macJava, godotApp, jdkDir, sdk, xcode] = await Promise.all([
     javaHome({ exec, platform }),
     probeFirst(appDirs.flatMap((dir) => ['Godot.app', 'Godot_mono.app'].map((app) => path.join(dir, app, 'Contents/MacOS/Godot'))), io.exists),
     probeFirst([vars.JAVA_HOME, settings['jdk-dir'], ...appDirs.map((dir) => path.join(dir, 'Android Studio.app/Contents/jbr'))], io.exists),
     probeFirst([vars.ANDROID_HOME, vars.ANDROID_SDK_ROOT, settings['android-sdk'], sdkDefault], isSdk),
+    probeFirst(appDirs.map((dir) => path.join(dir, 'Xcode.app')), io.exists), // /usr/bin/xcodebuild is there without Xcode too
   ]);
   const godot = found.godot ?? godotApp.found;
   const version = await godotVersion({ exec, godot }); // templates of another version do not export this one
@@ -124,7 +125,7 @@ export async function probeHostTools({ exec = defaultExec, io = hostIo, env = pr
   const unsure = [...(!jdk && (jdkDir.unsure || macJava === undefined) ? ['jdk'] : []), ...(!sdk.found && sdk.unsure ? ['androidSdk'] : []),
     ...(!found.godot && !godotApp.found && godotApp.unsure ? ['godot'] : [])];
   return { conclusive: Boolean(shell), git: found.git, flutter: found.flutter, godot, jdk: jdk ?? null,
-    androidSdk: sdk.found, fastlane: found.fastlane, bundletool: found.bundletool, godotTemplates: templates.state, godotVersion: version, godotTemplateVersions: templates.installed, unsure };
+    androidSdk: sdk.found, xcode: xcode.found, fastlane: found.fastlane, bundletool: found.bundletool, godotTemplates: templates.state, godotVersion: version, godotTemplateVersions: templates.installed, unsure };
 }
 
 const RELEASE_NAME = /create\(\s*["']release["']\s*\)|register\(\s*["']release["']\s*\)|getByName\(\s*["']release["']\s*\)|\brelease\s*\{/;

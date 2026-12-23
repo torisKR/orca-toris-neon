@@ -16,7 +16,7 @@ import { classifyStages } from '../src/preflight.mjs';
 import { scopedGraph } from '../src/scope.mjs';
 import { profileAssignments } from '../src/profile.mjs';
 import { summarizeApp } from '../src/play.mjs';
-import { appStatuses } from '../src/appstore.mjs';
+import { appStatuses, appReleases } from '../src/appstore.mjs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { pixelSamples, previewResearch, previewTarget } from './previewpixel.mjs';
 import { createPreviewQueue } from './previewqueue.mjs';
@@ -297,6 +297,7 @@ export function createPreviewModel({ liveAt = PREVIEW_STAMP, focusNow = Date.now
       return value;
     }
     if(name==='appstore.list')return {accounts:previewAppStore};
+    if(name==='appstore.releaseApps')return previewAppStore[0].apps.map(app=>{const ios=app.releases.find(item=>item.platform==='IOS');return {accountId:'preview-appstore',accountName:'샘플 개발자',bundleId:app.bundleId,name:app.name,releaseKind:ios?.live?'update':'new',liveVersion:ios?.live??null};});
     if(name==='appstore.check')return {...previewAppStore[0],checkedAt:new Date().toISOString()};
     if(name.startsWith('appstore.account.'))throw Error('미리보기에서는 실제 계정과 키를 저장하지 않습니다.');
     if(name==='play.check')return accounts.find(account=>account.id===input.accountId);
@@ -308,10 +309,12 @@ export function createPreviewModel({ liveAt = PREVIEW_STAMP, focusNow = Date.now
 }
 
 const previewIosApp=(id,name,...versions)=>({id,name,bundleId:'com.example.app'+id,versions:versions.map(([version,state,platform='IOS'])=>({version,state,platform}))});
+const previewBuild=(version,build,state)=>({version,build,platform:'IOS',state,uploadedAt:'2026-11-17T03:00:00.000Z',expiresAt:'2027-02-15T03:00:00.000Z'});
+const previewBuilds={1:[previewBuild('1.2.0','12','IN_BETA_TESTING'),previewBuild('1.2.0','11','EXTERNAL_WAITING_FOR_BETA_REVIEW')],3:[previewBuild('1.0.0','3','READY_FOR_BETA_TESTING')],4:[previewBuild('1.0.0','1','PROCESSING')]};
 const previewAppStore=[{id:'preview-appstore',name:'샘플 개발자',keyId:'SAMPLE1234',issuerId:'',checkedAt:'2026-11-19T05:00:00.000Z',error:null,apps:[
   previewIosApp('1','달빛 습관',['1.2.0','IN_REVIEW'],['1.1.0','READY_FOR_DISTRIBUTION']),previewIosApp('2','고요 메모',['2.0.0','REJECTED'],['1.9.0','READY_FOR_DISTRIBUTION']),
   previewIosApp('3','한입 레시피',['1.0.0','PENDING_DEVELOPER_RELEASE']),previewIosApp('4','오후 산책',['1.0.0','PREPARE_FOR_SUBMISSION']),previewIosApp('5','별빛 독서',['3.1.0','READY_FOR_DISTRIBUTION'],['1.0.0','READY_FOR_DISTRIBUTION','MAC_OS'])]
-  .map(app=>({...app,statuses:appStatuses(app.versions)}))}];
+  .map(app=>({...app,statuses:appStatuses(app.versions),releases:appReleases(app.versions),builds:previewBuilds[app.id]??[]}))}];
 // A synthetic phone screen, drawn here so the preview never reads a real file.
 function previewPng(variant) {
   const width=180,height=320,rows=[];
@@ -424,7 +427,14 @@ function kindSamples(stamp) {
   release.status='blocked';
   release.nodes.find(node=>node.id==='internal').approval={at:iso(stamp-2000000),note:'내부 테스트 제출 승인 (미리보기)',
     submission:{accountId:'preview-account',developerId:'1000000000000000000',packageName:'com.example.greenwater',track:'internal',versionCode:'45'}};
-  return [design,performance,release];
+  const ios=make('preview-ios','ios','달빛 습관 · iOS 1.2.0 업데이트 출시',1,{internal:{releaseLink:{commit:'7c1d9e2f4a6b8c0d1e2f3a4b5c6d7e8f9a0b1c2d',artifact:'build/ios/ipa/moon_habit.ipa',packageName:'com.example.app1',track:'testflight',versionName:'1.2.0',versionCode:'12',
+    binary:{format:'ipa',sha256:'7b2e'.repeat(16),packageName:'com.example.app1',versionName:'1.2.0',versionCode:'12',signingCertSha256:null,artifact:'build/ios/ipa/moon_habit.ipa',checkedAt:iso(stamp-2100000)}}}});
+  const app={accountId:'preview-appstore',accountName:'샘플 개발자',appId:'1',appName:'달빛 습관',releaseKind:'update',liveVersion:'1.1.0'};
+  ios.improvement.appStoreLink={...app,bundleId:'com.example.app1',current:null,observedAt:iso(stamp-7200000)};
+  Object.assign(ios.nodes.find(node=>node.id==='release'),{status:'awaiting-approval',report:null,review:null});
+  ios.status='blocked';
+  ios.nodes.find(node=>node.id==='internal').approval={at:iso(stamp-2000000),note:'TestFlight 업로드 승인 (미리보기)',submission:{store:'appstore',...app,packageName:'com.example.app1',track:'testflight',versionName:'1.2.0',versionCode:'12'}};
+  return [design,performance,release,ios];
 }
 function diagnosisSample(stamp) {
   const run=createRun({id:'preview-diagnose',goal:'고요 메모 진단: 근거 있는 개선 후보 찾기',projectId:'preview-project-2',now:stamp-5400000,nodes:templateGraph('diagnose')});

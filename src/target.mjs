@@ -9,7 +9,7 @@
 import { findingsOf } from './research.mjs';
 
 const MIN_PRIMARY_USER = 30;
-const CHARACTER_KINDS = new Set(['design', 'feature', 'release']);
+const CHARACTER_KINDS = new Set(['design', 'feature', 'release', 'ios']);
 
 const fail = (message) => { throw Object.assign(new Error(message), { code: 'invalid_report' }); };
 const text = (value, label, max) => {

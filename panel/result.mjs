@@ -11,6 +11,7 @@ import { redoVisualButton } from './runplan.mjs';
 import { costBlock } from './costs.mjs';
 import { researchFindings } from './research.mjs';
 import { targetBlock } from './target.mjs';
+import { iosTargetText } from './iosrelease.mjs';
 
 const ARTIFACT_LABELS = { screenshot: '실제 화면', mockup: '시안' };
 const MEDIA = /\.(png|jpe?g|webp|gif|mp4|webm)$/i;
@@ -29,7 +30,12 @@ function observedPublished(target, play) {
     track.releases?.some((release) => release.state === 'published' && release.versionCodes?.map(String).includes(String(target.versionCode))));
 }
 
+/** Approved App Store targets of passed stages; Apple's answer is read in the App Store tab, never claimed here. */
+const iosSubmissions = (run) => run.nodes.filter((node) => node.status === 'passed' && node.approval?.submission?.store === 'appstore').map((node) => node.approval.submission);
+
 export function completionLabel(run, play) {
+  const ios = iosSubmissions(run);
+  if (ios.length) return ios.some((target) => target.track === 'appstore') ? 'App Store 심사 제출 승인 완료' : 'TestFlight 업로드 승인 완료';
   const sent = submissions(run), production = (target) => /(^|:)production$/.test(target.track);
   if (sent.some((target) => production(target) && observedPublished(target, play))) return '프로덕션 게시 확인';
   if (sent.some((target) => !production(target))) return '내부 테스트 제출 승인 완료';
@@ -131,6 +137,8 @@ export function runResult(run, { runs, play, playError, tokens = null }) {
     (label ? '<span class="completion-label">' + e(label) + '</span>' : '') + '</div>' +
     (label !== '프로덕션 게시 확인' && submissions(run).some((target) => /(^|:)production$/.test(target.track))
       ? '<p class="hint">' + publishNote(run, play, playError) + '</p>' : '') +
+    iosSubmissions(run).map((target) => '<p>' + e(iosTargetText(target)) + '</p>').join('') +
+    (iosSubmissions(run).length ? '<p class="hint">심사 결과와 출시 여부는 App Store 탭에서 확인하세요. 심사 대기는 출시가 아닙니다.</p>' : '') +
     (label === '프로덕션 게시 확인' ? observedLine(run, play) : '') +
     (criteriaAll.length ? '<p>완료 기준 ' + criteriaAll.filter((item) => item.met).length + ' / ' + criteriaAll.length + ' 충족</p>' : '') +
     (notVerified.length ? '<p class="hint">검증하지 못한 것 ' + notVerified.length + '개 · 각 단계 결과에서 확인하세요.</p>' : '') +

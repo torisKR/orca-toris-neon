@@ -3,6 +3,7 @@
  * the export folder. Plain HTML and inline CSS, no script, every value escaped. It says it is a
  * snapshot and when it was taken, because nothing after the export is in it.
  */
+import { releaseText } from '../panel/iosrelease.mjs';
 import { e, localDate } from '../panel/kit.mjs';
 import { compactTokens } from '../panel/tokens.mjs';
 
@@ -30,14 +31,15 @@ function file(item, title) {
     (item.thumbnail ? '<br><img src="' + e(item.thumbnail) + '" alt="' + e(title + ' · ' + (item.label === 'mockup' ? '시안: ' : '실제 화면: ') + item.path) + '" loading="lazy">' : '') +
     (item.thumbnailMissing ? ' · <span class="muted">축소본 없음: ' + e(item.thumbnailMissing) + '</span>' : '') + '</li>';
 }
+const build = (item) => item.versionName ? (item.releaseKind ? releaseText(item.releaseKind, item.versionName, item.liveVersion) : '버전 ' + item.versionName) + ' · 빌드 ' + item.versionCode : 'versionCode ' + item.versionCode;
 function release(stage) {
   const link = stage.releaseLink, target = stage.submission;
   if (!link && !target) return '';
   const binary = link?.binary;
-  return '<h4>출시 연결</h4><ul>' + (target ? '<li>승인한 대상: ' + e(target.packageName) + ' · ' + e(target.track) + ' · versionCode ' + e(target.versionCode) + '</li>' : '') +
-    (link ? '<li>보고한 빌드: <code>' + e(link.artifact) + '</code> · 커밋 <code>' + e(String(link.commit).slice(0, 12)) + '</code> · versionCode ' + e(link.versionCode) + '</li>' : '') +
-    (binary ? '<li>Neon이 읽은 파일: ' + e(String(binary.format).toUpperCase()) + ' · sha256 ' + short(binary.sha256) + ' · ' + e(binary.packageName) + ' · versionCode ' + e(binary.versionCode) +
-      ' · 서명 인증서 ' + short(binary.signingCertSha256) + '</li>' : link ? '<li class="muted">Neon이 파일을 직접 확인한 기록 없음</li>' : '') + '</ul>';
+  return '<h4>출시 연결</h4><ul>' + (target ? '<li>승인한 대상: ' + e(target.packageName) + ' · ' + e(target.track) + ' · ' + e(build(target)) + '</li>' : '') +
+    (link ? '<li>보고한 빌드: <code>' + e(link.artifact) + '</code> · 커밋 <code>' + e(String(link.commit).slice(0, 12)) + '</code> · ' + e(build(link)) + '</li>' : '') +
+    (binary ? '<li>Neon이 읽은 파일: ' + e(String(binary.format).toUpperCase()) + ' · sha256 ' + short(binary.sha256) + ' · ' + e(binary.packageName) + ' · ' + e(build(binary)) +
+      (binary.format === 'ipa' ? '' : ' · 서명 인증서 ' + short(binary.signingCertSha256)) + '</li>' : link ? '<li class="muted">Neon이 파일을 직접 확인한 기록 없음</li>' : '') + '</ul>';
 }
 function stage(item) {
   const criteria = item.criteria.map((row) => (row.met ? '충족: ' : '미충족: ') + row.criterion + (row.evidence ? ' — ' + row.evidence : ''));

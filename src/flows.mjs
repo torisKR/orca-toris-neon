@@ -6,6 +6,7 @@
  */
 import { templateGraph } from './engine.mjs';
 import { prepareImprovement } from './improve.mjs';
+import { isIosRun } from './iosrelease.mjs';
 import { verifiedEvidence, lastVerifiedCommit } from './reuse.mjs';
 import { normalizeScope, scopedGraph } from './scope.mjs';
 import { normalizeProfile, defaultProfileOf, profileAssignments } from './profile.mjs';
@@ -62,8 +63,9 @@ function withParent(plan, input, runs) {
 }
 /** A release update re-verifies only what changed since this project's last verified commit (src/reuse.mjs). */
 function withLastVerified(plan, runs) {
-  if (plan.extra.improvement?.kind !== 'release') return plan;
-  const lastVerified = lastVerifiedCommit(runs, plan.projectId);
+  if (!['release', 'ios'].includes(plan.extra.improvement?.kind)) return plan;
+  const ios = plan.extra.improvement.kind === 'ios'; // an Android check says nothing about the iOS build, nor the other way round
+  const lastVerified = lastVerifiedCommit(runs.filter((run) => isIosRun(run) === ios), plan.projectId);
   return lastVerified ? { ...plan, extra: { ...plan.extra, improvement: { ...plan.extra.improvement, lastVerified } } } : plan;
 }
 

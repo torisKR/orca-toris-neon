@@ -1,18 +1,21 @@
 /**
- * The build identity of an Android release file, read from the file itself (roadmap item 2): its
+ * The build identity of a release file, read from the file itself (roadmap item 2). Android: its
  * SHA-256, package, versionCode and the SHA-256 of its v1 (JAR) signing certificate, the same value
  * `keytool -printcert -jarfile` prints. An AAB keeps its manifest as aapt2 protobuf, an APK as binary
- * XML. Only the zip directory and three small entries are read; nothing is run.
+ * XML. An IPA: its SHA-256, bundle id, version and build number from the app's Info.plist (Apple checks the
+ * signature on upload, so no certificate is read). Only the zip directory and three small entries are read; nothing is run.
  * ponytail: no zip64, no indefinite-length BER, and v2/v3-only APK signatures read as no certificate.
  */
 import { createHash } from 'node:crypto';
 import { promises as fs, constants as FS } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
+import { plistStrings } from './plist.mjs';
 
 const MAX_ENTRY = 8 * 1024 * 1024;
 const TAIL = 65_557; // end of central directory (22) + the longest comment
 const AAB_MANIFEST = 'base/manifest/AndroidManifest.xml';
 const APK_MANIFEST = 'AndroidManifest.xml';
+const IPA_INFO = /^Payload\/[^/]+\.app\/Info\.plist$/;
 const SIGNATURE = /^META-INF\/[^/]+\.(RSA|DSA|EC)$/i;
 const VERSION_CODE_ID = 0x0101021b;
 const refuse = (message) => Object.assign(new Error(message), { code: 'invalid_release_file' });
@@ -35,7 +38,7 @@ async function zipEntries(handle, size) {
   const tail = Buffer.alloc(Math.min(size, TAIL));
   await handle.read(tail, 0, tail.length, size - tail.length);
   const end = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  if (end < 0 || end + 22 > tail.length) throw refuse('zip 형식(AAB/APK)이 아닙니다.');
+  if (end < 0 || end + 22 > tail.length) throw refuse('zip 형식(AAB/APK/IPA)이 아닙니다.');
   const count = tail.readUInt16LE(end + 10), length = tail.readUInt32LE(end + 12), offset = tail.readUInt32LE(end + 16);
   if (offset + length > size) throw refuse('zip 목록이 파일 밖을 가리킵니다.');
   const dir = Buffer.alloc(length);
@@ -176,15 +179,21 @@ function certificateDigest(buf) {
   return createHash('sha256').update(buf.subarray(cert.start, cert.end)).digest('hex');
 }
 
-/** { format: 'aab'|'apk', sha256, size, packageName, versionCode, signingCertSha256|null } of `file`. */
+/** { format: 'aab'|'apk'|'ipa', sha256, size, packageName, versionCode, signingCertSha256|null } of `file`; an IPA adds versionName. */
 export async function readBuildIdentity(file) {
   const handle = await fs.open(file, FS.O_RDONLY | (FS.O_NOFOLLOW || 0) | (FS.O_NONBLOCK || 0)); // a FIFO never blocks the read
   try {
     const stat = await handle.stat();
-    if (!stat.isFile() || stat.size < 22) throw refuse('zip 형식(AAB/APK)이 아닙니다.');
+    if (!stat.isFile() || stat.size < 22) throw refuse('zip 형식(AAB/APK/IPA)이 아닙니다.');
     const entries = await zipEntries(handle, stat.size);
+    const info = [...entries.keys()].find((name) => IPA_INFO.test(name));
+    if (info) {
+      const app = plistStrings(await entryData(handle, entries.get(info)));
+      return { format: 'ipa', sha256: await digest(handle, stat.size), size: stat.size, packageName: app.CFBundleIdentifier ?? null,
+        versionName: app.CFBundleShortVersionString ?? null, versionCode: app.CFBundleVersion ?? null, signingCertSha256: null };
+    }
     const format = entries.has(AAB_MANIFEST) ? 'aab' : entries.has(APK_MANIFEST) ? 'apk' : null;
-    if (!format) throw refuse('AndroidManifest가 없어 AAB/APK로 읽을 수 없습니다.');
+    if (!format) throw refuse('AndroidManifest나 앱의 Info.plist가 없어 AAB/APK/IPA로 읽을 수 없습니다.');
     const manifest = await entryData(handle, entries.get(format === 'aab' ? AAB_MANIFEST : APK_MANIFEST));
     const { packageName, versionCode } = format === 'aab' ? protoManifest(manifest) : binaryManifest(manifest);
     const signature = [...entries.keys()].find((name) => SIGNATURE.test(name));

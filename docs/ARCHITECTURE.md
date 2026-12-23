@@ -22,6 +22,8 @@ Toris Neon은 Orca 네이티브 패널, 순수 상태 엔진, 실제 호스트 �
 | [`buildinfo.mjs`](../src/buildinfo.mjs) | 실행 중인 코드의 버전·커밋·수정 여부·개발 폴더/설치본 | 버전 변경 |
 | [`worker.mjs`](../src/worker.mjs) | Orca 수명 주기, 명령·패널 요청 등록 | HTML 화면 렌더링 |
 | [`play.mjs`](../src/play.mjs) | 계정 보호, OAuth, Play GET 조회와 캐시 | 앱 업로드·트랙 변경 |
+| [`appstore.mjs`](../src/appstore.mjs) | App Store Connect API 키 보호, GET 조회와 캐시, 신규 출시·업데이트 판정과 TestFlight 빌드 | 업로드·심사 제출 |
+| [`iosrelease.mjs`](../src/iosrelease.mjs), [`plist.mjs`](../src/plist.mjs) | Auto App의 iOS 출시 규칙(TestFlight·App Store 대상, 버전 비교, 작업 지시), IPA의 Info.plist 읽기 | 승인 없는 제출 지시 |
 | [`today.mjs`](../src/today.mjs) | 날짜별 기록, 인계, Git 신선도, 에이전트 재개 | 원본 작업 일지 수정 |
 | [`panel/`](../panel) | 사용자 입력과 표시. `teams.mjs`(팀·상태 뷰 모델, 순수 함수), `flow.mjs`(Auto App 레인·에이전트 탭 렌더러), `newflow.mjs`(새 흐름 양식·진단 후보), `result.mjs`(결과 카드·완료 단계), `preflight.mjs`(실행 전 점검), `kit.mjs`(이스케이프·버튼 등 공용), `pixelstate.mjs`(픽셀 작업실 상태 판정, 순수 함수), `pixelview.mjs`(실행 헤더·제작 작업실), `pixelrooms.mjs`(오늘 이어하기 행·작업 자리·팀 작업실), `pixeltick.mjs`(패널 타이머 하나), `play.mjs`(Play 앱 목록·스탬프), `pixel/`(스프라이트 아틀라스), `studio.mjs`(상태·이벤트·나머지 탭) | 직접 비밀키 저장·자체 모델 호출 |
 

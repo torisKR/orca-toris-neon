@@ -3,6 +3,7 @@
  * The panel names a template (src/engine.mjs); it never sends its own stage list.
  */
 import { e, options, button } from './kit.mjs';
+import { iosAppField, iosAppLink } from './iosrelease.mjs';
 
 // Mirrors src/engine.mjs DEFAULT_GRAPH and IMPROVE_GRAPH (the panel cannot import worker files);
 // tests/panel.test.mjs keeps them equal. Used only to address per-stage assignments.
@@ -19,6 +20,7 @@ export const KINDS = [
   ['release', '출시 업데이트', '바뀐 부분을 다시 검증하고 출시 자료를 준비합니다. 제출은 직접 승인합니다'],
   ['listing', '스토어 설명·스크린샷 개선', '실제 앱 기준으로 설명과 스크린샷을 고칩니다. Play Console 반영은 직접 합니다'],
   ['policy', '정책·권한 점검', '권한·targetSdk·데이터 보안·결제 정책을 점검만 합니다'],
+  ['ios', 'iOS 출시', '심사 규정과 자료를 점검하고 TestFlight 업로드, App Store 심사 제출까지 갑니다. 업로드와 제출은 각각 직접 승인합니다'],
 ];
 export const KIND_NAMES = Object.fromEntries(KINDS.map(([id, label]) => [id, label]));
 const TYPES = [['new-app', '새 앱 만들기', '아이디어에서 플레이 가능한 첫 버전까지 (출시는 선택)'], ['improve', '기존 앱 개선하기', '출시한 앱을 종류별로 개선'],
@@ -48,7 +50,7 @@ export function improveFields({ draft, play }) {
     '<label class="checkbox area-option"><input type="radio" name="kind" value="' + id + '" ' + (chosen === id ? 'checked' : '') + '><span><strong>' + label + '</strong><small>' + hint + '</small></span></label>').join('') + '</fieldset>' +
     '<fieldset class="improve-areas"><legend class="label">기능 추가 옵션</legend>' +
     '<label class="checkbox"><input type="checkbox" name="option_design" ' + (draft('option_design', false) ? 'checked' : '') + '>디자인·에셋도 함께</label>' +
-    '<label class="checkbox"><input type="checkbox" name="option_payments" ' + (draft('option_payments', false) ? 'checked' : '') + '>결제 추가(상품 등록은 직접)</label></fieldset>' + playField({ draft, play });
+    '<label class="checkbox"><input type="checkbox" name="option_payments" ' + (draft('option_payments', false) ? 'checked' : '') + '>결제 추가(상품 등록은 직접)</label></fieldset>' + playField({ draft, play }) + iosAppField({ draft });
 }
 export const diagnoseFields = ({ draft, play }) => '<p class="hint">정체성 확인 뒤 근거 있는 개선 후보 3~5개를 찾습니다. 아무것도 바꾸지 않으며, 원하는 후보를 골라 개선 흐름을 시작합니다.</p>' + playField({ draft, play });
 
@@ -80,7 +82,9 @@ export function newRunPayload(values) {
     data.kind = values.kind;
     data.options = { design: values.kind === 'feature' && Boolean(values.option_design), payments: values.kind === 'feature' && Boolean(values.option_payments) };
   }
-  if (template !== 'new-app' && values.playApp) {
+  const ios = data.kind === 'ios';
+  if (ios && iosAppLink(values.iosApp)) data.appStoreLink = iosAppLink(values.iosApp);
+  if (template !== 'new-app' && !ios && values.playApp) {
     const [accountId, packageName] = String(values.playApp).split('|');
     data.playLink = { accountId, packageName };
   }

@@ -6,6 +6,7 @@
  * it differs from the person's approval. Also how much of a parent run's evidence was reusable.
  * Every number shown comes from a report; nothing is estimated.
  */
+import { isIosRun, releaseText } from './iosrelease.mjs';
 import { e } from './kit.mjs';
 
 const CONDITIONS = [['device', '기기'], ['size', '화면 크기'], ['language', '언어'], ['data', '데이터']];
@@ -77,19 +78,25 @@ function performanceBlock(run) {
 const reviewedCommit = (run, node) => (run.jobs ?? []).find((job) => job.nonce === node.review?.nonce)?.sourceCommit ?? null;
 function linkFlags(run, node) {
   const link = node.report.releaseLink, approved = node.approval?.submission, flags = [];
-  for (const [key, label] of [['packageName', '패키지'], ['track', '트랙'], ['versionCode', 'versionCode']]) {
-    if (approved && String(approved[key]) !== String(link[key])) flags.push('승인한 ' + label + ' ' + approved[key] + '와 보고서 ' + link[key] + '가 다릅니다');
+  for (const [key, label] of [['packageName', '패키지'], ['track', '트랙'], ['versionName', '버전'], ['versionCode', 'versionCode']]) {
+    if (approved && approved[key] !== undefined && String(approved[key]) !== String(link[key])) flags.push('승인한 ' + label + ' ' + approved[key] + '와 보고서 ' + link[key] + '가 다릅니다');
   }
   const reviewed = reviewedCommit(run, node);
   if (reviewed && !reviewed.startsWith(link.commit.toLowerCase())) flags.push('검토한 커밋과 다릅니다(검토 ' + reviewed.slice(0, 12) + ')');
-  const linked = run.improvement?.playLink?.packageName;
-  if (linked && linked !== link.packageName) flags.push('연결한 Play 앱 ' + linked + '와 패키지가 다릅니다');
+  const app = run.improvement?.appStoreLink, linked = app?.bundleId ?? run.improvement?.playLink?.packageName;
+  if (linked && linked !== link.packageName) flags.push('연결한 ' + (app ? 'App Store' : 'Play') + ' 앱 ' + linked + '와 패키지가 다릅니다');
   return flags;
 }
 // What src/releaselink.mjs read from the file itself at intake, or that nothing was checked (older reports).
-const binaryLine = (binary) => binary ? [binary.format?.toUpperCase(), 'sha256 ' + binary.sha256.slice(0, 12), binary.packageName, 'versionCode ' + binary.versionCode,
-  binary.signingCertSha256 ? '서명 인증서 ' + binary.signingCertSha256.slice(0, 12) : '서명 인증서 없음(v1 서명 미확인)'].filter(Boolean).join(' · ') : '확인 기록 없음';
+const binaryLine = (binary) => binary ? [binary.format?.toUpperCase(), 'sha256 ' + binary.sha256.slice(0, 12), binary.packageName, binary.versionName ? binary.versionName + ' (빌드 ' + binary.versionCode + ')' : 'versionCode ' + binary.versionCode,
+  binary.format === 'ipa' ? '' : binary.signingCertSha256 ? '서명 인증서 ' + binary.signingCertSha256.slice(0, 12) : '서명 인증서 없음(v1 서명 미확인)'].filter(Boolean).join(' · ') : '확인 기록 없음';
+function iosRows(run, node) {
+  const link = node.report.releaseLink, approved = node.approval?.submission, app = approved ?? run.improvement?.appStoreLink;
+  return table('출시 연결: ' + node.title, ['항목', node.title], [['출시 종류', app ? releaseText(app.releaseKind, link.versionName, app.liveVersion) : '확인 안 됨 · 버전 ' + link.versionName], ['빌드 번호', link.versionCode],
+    ['소스 커밋', link.commit.slice(0, 12)], ['IPA', link.artifact], ['계정', approved?.accountName ?? '승인 전(미정)'], ['번들 ID', link.packageName], ['대상', link.track === 'testflight' ? 'TestFlight' : 'App Store 심사'], ['Neon이 읽은 파일', binaryLine(link.binary)]]);
+}
 function releaseRows(run, node) {
+  if (isIosRun(run)) return iosRows(run, node);
   const link = node.report.releaseLink, approved = node.approval?.submission;
   const account = approved ? approved.accountId + (approved.developerId ? ' · 개발자 ' + approved.developerId : '') : run.improvement?.playLink?.accountName ?? '승인 전(미정)';
   return table('출시 연결: ' + node.title, ['항목', node.title], [['소스 커밋', link.commit.slice(0, 12)], ['빌드 아티팩트', link.artifact + (link.sha256 ? ' · sha256 ' + link.sha256.slice(0, 12) : '')],
@@ -113,7 +120,7 @@ function reuseBlock(run) {
     (stale.length ? hint('오래됨: ' + stale.map((item) => e(item.title)).join(', ') + (check.changedBeforeDelivery ? ' — 작업 지시를 전달하기 직전에 소스가 바뀌어 재사용하지 않았습니다. 다시 검증해야 합니다.' : check.reason ? ' — 현재 소스를 잴 수 없어 같은지 확인하지 못했습니다(' + e(check.reason) + ').' : ' — 소스가 바뀌어 다시 검증해야 합니다.')) : ''));
 }
 
-const BLOCKS = { design: designBlock, performance: performanceBlock, release: releaseBlock };
+const BLOCKS = { design: designBlock, performance: performanceBlock, release: releaseBlock, ios: releaseBlock };
 /** The kind block and the parent-evidence line of an improvement run; '' for anything else. */
 export function kindResult(run) {
   if (run?.template !== 'improve') return '';

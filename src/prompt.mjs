@@ -3,8 +3,9 @@ import { AUTONOMY_BRIEF } from './autonomy.mjs';
 import { visualInstruction } from './visual.mjs';
 import { fanoutInstruction } from './fanout.mjs';
 import { budgetInstruction, reviewInstruction, followUpsInstruction } from './proportion.mjs';
-import { IMPROVE_BRIEFS, improvementContext, billingSkillInstruction } from './improve.mjs';
+import { improveBrief, improvementContext, billingSkillInstruction } from './improve.mjs';
 import { kindInstruction } from './kinds.mjs';
+import { iosSubmissionInstruction } from './iosrelease.mjs';
 import { reuseInstruction } from './reuse.mjs';
 import { reportLimitsText } from './reportlimits.mjs';
 import { researchInstruction } from './research.mjs';
@@ -65,7 +66,7 @@ export function buildNodePrompt(run, node, job) {
       : (node.write
         ? '이 단계에 필요한 소스 변경만 수행하세요. 다른 에이전트의 작업을 덮어쓰지 말고, 정의된 목표와 선행 결과를 따르세요.'
         : '읽기·분석·검증 단계입니다. 프로젝트 소스는 변경하지 마세요. 보고서와 검증 자료는 아래 전용 결과 디렉터리에 기록하세요.'),
-    '실행 범위/완료 조건: ' + (node.instructions || node.description || (['improve', 'diagnose'].includes(run.template) ? IMPROVE_BRIEFS : STAGE_BRIEFS)[node.id] || node.title),
+    '실행 범위/완료 조건: ' + (node.instructions || node.description || (['improve', 'diagnose'].includes(run.template) ? improveBrief(run, node.id) : STAGE_BRIEFS[node.id]) || node.title),
     kindInstruction(run, node, job),
     researchInstruction(run, node, job),
     targetInstruction(run, node, job),
@@ -76,7 +77,7 @@ export function buildNodePrompt(run, node, job) {
     review ? '검토 대상 결과:\n' + JSON.stringify(node.report, null, 2).slice(0, 16_000) : '',
     '실패 이력:\n' + JSON.stringify(node.feedback || node.lastFailure || node.report?.outcome === 'failed' && node.report || null).slice(0, 5000),
     '실제로 실행하지 않은 검증을 성공으로 적지 마세요. 테스트를 생략했거나 권한/계정이 없으면 blocked와 정확한 이유를 적으세요.',
-    submission?.developerId && !review
+    submission?.store === 'appstore' && !review ? iosSubmissionInstruction(submission) : submission?.developerId && !review
       ? '사용자가 현재 소스와 다음 제출 대상을 명시적으로 승인했습니다: ' + JSON.stringify(submission) + '. 기존 저장소에 이미 구성된 출시 도구를 통해 이 대상만 제출할 수 있습니다. 업로드 전에 Play Console에서 개발자 계정 ID와 앱의 패키지명을 대조하고, 출시 도구의 계정·권한, 트랙/versionCode와 현재 아티팩트를 확인하세요. 개발자 계정이나 출시 권한을 확인할 수 없으면 blocked로 보고하세요. 제출 결과에 개발자 계정 ID와 실제 트랙, versionCode, 심사 상태의 증거를 남기세요. 중복 제출하지 말고, 응답이 불명확하면 blocked로 보고하세요. 승인 뒤 소스/버전을 변경하지 마세요.'
       : '실제 앱 스토어 제출/배포는 하지 마세요. 이 단계는 준비·검토 산출물을 만듭니다. 별도 대상 승인이 없는 업로드를 수행하면 안 됩니다.',
     '결제/유료 리소스 생성, 외부 메시지 전송, 자격 증명 생성·추출은 하지 마세요.',

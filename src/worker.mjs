@@ -34,6 +34,9 @@ export default async function activate(orca) {
     protection: () => orca.host.call('secrets.protection', {})
   };
   const play = createPlayService({ storage: orca.storage, secrets });
+  const appStore = createAppStoreService({ storage: orca.storage, secrets });
+  // An approved submission names its store (src/approval.mjs); each store checks its own account and app.
+  const submissionAccount = (target, options) => (target.store === 'appstore' ? appStore : play).submissionAccount(target, options);
   const launchOverrides = createLaunchOverrides({ log: (line) => orca.log?.('Toris Neon ' + line) });
   // Runs only when orca-plugin.json lists the hook; otherwise launches record "not applied".
   try { subscriptions.push(orca.hooks?.on?.('agent.launch.before', (event, next) => launchOverrides.handle(event, next))); }
@@ -42,7 +45,7 @@ export default async function activate(orca) {
   const buildInfo = await readBuildInfo({ root: fileURLToPath(new URL('..', import.meta.url)) });
   if (buildInfo.error) orca.log?.('Toris Neon build info: ' + buildInfo.error);
   const runtime = createRuntime({
-    orca: tapStatePosts(orca, () => runQueue?.poke()), buildInfo, resolvePlayAccount: play.submissionAccount, readPlayApp: (input) => play.appSnapshot(input), eccAdvisor: createEccAdvisor(),
+    orca: tapStatePosts(orca, () => runQueue?.poke()), buildInfo, resolvePlayAccount: submissionAccount, readPlayApp: (input) => play.appSnapshot(input), readAppStoreApp: appStore.appSnapshot, eccAdvisor: createEccAdvisor(),
     visualAdvisor: createVisualAdvisor(), launchOverrides
   });
   activeRuntime = runtime;
@@ -64,7 +67,7 @@ export default async function activate(orca) {
   const preflight = createPreflight({
     getRun: (runId) => runtime.handlers['runs.get']({ runId }),
     call: (method, params) => orca.host.call(method, params),
-    submissionAccounts: () => play.listSubmissionAccounts()
+    submissionAccounts: () => play.listSubmissionAccounts(), appStoreApps: () => appStore.releaseApps()
   });
   // Play Store tab: a Play app linked to a project, and what it can start (src/playlinks.mjs, src/playactions.mjs).
   const links = createPlayLinks({ storage: orca.storage, listAccounts: () => play.list(), call: (method, params) => orca.host.call(method, params) });
@@ -81,7 +84,7 @@ export default async function activate(orca) {
     'play.account.save': (input) => play.saveAccount(input),
     'play.account.remove': (input) => play.removeAccount(input),
     'play.check': (input) => play.check(input),
-    ...appStoreHandlers(createAppStoreService({ storage: orca.storage, secrets })), // App Store tab, read-only (src/appstore.mjs)
+    ...appStoreHandlers(appStore), // App Store tab, read-only (src/appstore.mjs)
     'focus.snapshot': focus.snapshot,
     'focus.update': focus.update,
     'today.snapshot': (input) => today.snapshot(input),

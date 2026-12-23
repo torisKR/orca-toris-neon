@@ -8,6 +8,7 @@
  * so pressing it again never makes a second run or agent.
  */
 import { e, badge, button, title, goalTitle, localDate } from './kit.mjs';
+import { isIosRun } from './iosrelease.mjs';
 
 const PLAY_SCREEN = new Set(['monetization', 'policy', 'listing', 'catalog', 'internal', 'release']);
 const reportOf = (node) => (node.blockedPhase === 'review' ? node.review : node.report) ?? {};
@@ -41,7 +42,7 @@ export function runAction(run) {
   }
   const nodes = run.nodes ?? [];
   const external = nodes.find(isExternal);
-  if (external) return { type: 'external', node: external, screen: PLAY_SCREEN.has(external.id) ? 'play' : null,
+  if (external) return { type: 'external', node: external, screen: !PLAY_SCREEN.has(external.id) ? null : isIosRun(run) ? 'appstore' : 'play',
     text: '외부 조건이 필요합니다 · ' + title(external) + ': ' + (external.failureReason || '필요한 계정·기기·입력을 단계에서 확인하세요.') };
   const approval = nodes.find((node) => node.status === 'awaiting-approval');
   if (approval) return { type: 'external', node: approval, screen: null,
@@ -60,7 +61,7 @@ export function runActions(run) {
   const stageButton = (label) => action.node ? button(label, 'open-stage', 'data-node="' + e(action.node.id) + '" ' + id(label)) : '';
   const buttons = {
     recover: button('상태 다시 확인', 'refresh-run', id('상태 다시 확인'), 'primary') + (stageButton('복구할 단계 열기') || button('실행 카드 열기', 'open-run', id('실행 카드 열기'))),
-    external: stageButton('해당 단계 열기') + (action.screen === 'play' ? button('Play Store 화면', 'tab', 'data-tab="play"') : ''),
+    external: stageButton('해당 단계 열기') + (action.screen ? button(action.screen === 'play' ? 'Play Store 화면' : 'App Store 화면', 'tab', 'data-tab="' + action.screen + '"') : ''),
     resume: button('상태 확인 후 재개', 'resume-run', id('상태 확인 후 재개'), 'primary'),
     followup: button('이 결과로 개선 →', 'improve-result', id('이 결과로 개선'), 'primary'),
     stage: stageButton('단계 열기'),

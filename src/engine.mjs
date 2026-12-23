@@ -61,6 +61,7 @@ export const IMPROVE_KINDS = Object.freeze({
   release: ['identity', 'test', 'policy', 'listing', 'internal', 'release'],
   listing: ['identity', 'listing'], // Play Store tab: store description and screenshots, applied in Play Console by a person
   policy: ['identity', 'policy'], // Play Store tab: policy and permission check, changes nothing
+  ios: ['identity', 'test', 'policy', 'listing', 'internal', 'release'], // TestFlight, then App Store review (src/iosrelease.mjs)
 });
 const OPTION_OF = { 'design?': 'design', 'assets?': 'design', 'monetization?': 'payments', 'catalog?': 'payments' };
 const PLAY_STAGES = new Set(['monetization', 'policy', 'listing', 'catalog', 'internal', 'release']); // a web project never gets these
@@ -71,6 +72,7 @@ const KIND_TITLES = {
   performance: { build: '성능 개선', test: '같은 조건 재측정' },
   maintenance: { build: '유지보수 변경', test: '해당 검증' },
   release: { test: '변경 재검증' },
+  ios: { test: 'iOS 변경 재검증', policy: 'App Store 심사 규정 점검', listing: 'App Store 자료 준비', internal: 'TestFlight 업로드', release: 'App Store 심사 제출' },
 };
 export const TEMPLATES = Object.freeze(['new-app', 'improve', 'diagnose']);
 const linear = (ids, titles = {}) => ids.map((id, index) => ({ id, title: titles[id] ?? IMPROVE_STAGES[id].title, deps: index ? [ids[index - 1]] : [],
@@ -85,6 +87,7 @@ export function templateGraph(template = 'new-app', { kind, design = false, paym
   if (kind !== 'feature' && (design || payments)) fail('invalid_input', '디자인·결제 옵션은 기능 추가에서만 고를 수 있습니다.');
   if (web && payments) fail('invalid_input', '웹 프로젝트에는 Play 결제 연동·상품 등록 단계를 만들지 않습니다.');
   if (web && (kind === 'listing' || kind === 'policy')) fail('invalid_input', '웹 프로젝트에는 Play 스토어 자료·정책 점검 흐름을 만들지 않습니다.');
+  if (web && kind === 'ios') fail('invalid_input', '웹 프로젝트에는 iOS 출시 흐름을 만들지 않습니다.');
   const options = { design: Boolean(design), payments: Boolean(payments) };
   const ids = IMPROVE_KINDS[kind].filter(id => !OPTION_OF[id] || options[OPTION_OF[id]]).map(id => id.replace('?', '')).filter(id => !web || !PLAY_STAGES.has(id));
   return linear(ids, KIND_TITLES[kind]);

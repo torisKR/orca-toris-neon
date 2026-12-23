@@ -31,14 +31,16 @@ function mismatches(identity, { link, submission, earlier }) {
   const problems = [];
   const differs = (label, claimed, actual) => { if (claimed !== undefined && claimed !== null && String(claimed) !== String(actual)) problems.push(label + ' ' + claimed + '인데 실제 파일은 ' + actual + '입니다.'); };
   differs('보고서의 패키지가', link.packageName, identity.packageName);
+  differs('보고서의 버전이', link.versionName, identity.versionName);
   differs('보고서의 versionCode가', link.versionCode, identity.versionCode);
   if (link.sha256 && String(link.sha256).toLowerCase() !== identity.sha256) problems.push('보고서의 sha256 ' + short(link.sha256) + '와 실제 파일 ' + short(identity.sha256) + '이 다릅니다.');
   if (submission) {
     differs('승인한 패키지가', submission.packageName, identity.packageName);
+    differs('승인한 버전이', submission.versionName, identity.versionName);
     differs('승인한 versionCode가', submission.versionCode, identity.versionCode);
   }
   for (const { title, binary } of earlier) {
-    if (binary.versionCode === identity.versionCode && binary.packageName === identity.packageName && binary.sha256 !== identity.sha256) {
+    if (binary.versionCode === identity.versionCode && binary.versionName === identity.versionName && binary.packageName === identity.packageName && binary.sha256 !== identity.sha256) {
       problems.push(title + '에서 기록한 같은 versionCode ' + identity.versionCode + '의 파일(sha256 ' + short(binary.sha256) + ')과 다른 빌드입니다(' + short(identity.sha256) + ').');
     }
     if (binary.packageName === identity.packageName && binary.signingCertSha256 && identity.signingCertSha256 && binary.signingCertSha256 !== identity.signingCertSha256) {
@@ -58,7 +60,7 @@ export async function recordReleaseBinary(run, node, report, { read, at }) {
   if (!link || typeof link !== 'object' || typeof link.artifact !== 'string' || !link.artifact.trim()) return null; // src/kinds.mjs refuses a malformed link
   let identity;
   try { identity = await read(link.artifact.trim()); }
-  catch (error) { throw conflict('출시 링크의 파일(' + link.artifact + ')을 AAB/APK로 읽지 못했습니다: ' + String(error?.message ?? error)); }
+  catch (error) { throw conflict('출시 링크의 파일(' + link.artifact + ')을 AAB/APK/IPA로 읽지 못했습니다: ' + String(error?.message ?? error)); }
   const problems = mismatches(identity, { link, submission: node.approval?.submission, earlier: earlierBinaries(run, node.id) });
   if (problems.length) {
     throw conflict('출시 링크가 가리키는 실제 파일이 맞지 않아 이 결과를 받지 않았습니다: ' + problems.join(' ') + ' 실제로 올린(올릴) 파일을 가리키도록 보고서를 고치거나, 승인한 대상과 같은 빌드를 다시 만든 뒤 이 단계를 재시도하세요.');
@@ -70,7 +72,8 @@ export async function recordReleaseBinary(run, node, report, { read, at }) {
 export async function recheckBeforeSubmission(run, node, { read }) {
   const target = node.approval?.submission;
   if (!target) return;
-  const recorded = earlierBinaries(run, node.id).filter(({ binary }) => binary.packageName === target.packageName && binary.versionCode === String(target.versionCode));
+  const recorded = earlierBinaries(run, node.id).filter(({ binary }) => binary.packageName === target.packageName && binary.versionCode === String(target.versionCode) &&
+    (target.versionName === undefined || binary.versionName === target.versionName)); // an iOS build number may repeat across versions
   for (const { title, binary } of recorded) {
     let now;
     try { now = await read(binary.artifact); }

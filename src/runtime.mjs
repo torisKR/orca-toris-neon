@@ -128,7 +128,7 @@ export function createRuntime({ orca, now = Date.now, receiptRoot = path.join(ho
   writeBrief = (file, text) => fs.writeFile(file, text, { mode: 0o600 }),
   inspectRepository = gitRepositoryState, workspaceTrace = reservedGitTrace, eccAdvisor = null, visualAdvisor = null, launchOverrides = null,
   receiptWrittenAt = async (file) => (await fs.stat(file)).mtimeMs, listResultFiles = resultFiles,
-  validateArtifact, resolvePlayAccount, readPlayApp, id = randomUUID, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  validateArtifact, resolvePlayAccount, readPlayApp, readAppStoreApp, id = randomUUID, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   watchIntervalMs = WATCH_INTERVAL_MS, cleanupIntervalMs = CLEANUP_INTERVAL_MS, gitState = gitWorkingState, buildInfo = null, readRelease = readReleaseFile } = {}) {
   if (!orca?.host || !orca?.storage) throw new Error('Orca host and storage are required.');
   // Situational ECC agents and skills for this launch, kept on the job (prompt) and the stage
@@ -204,8 +204,8 @@ export function createRuntime({ orca, now = Date.now, receiptRoot = path.join(ho
   const verifySubmission = async (run, node) => {
     const submission = node.approval?.submission;
     if (!submission) return;
-    if (!submission.accountId || !submission.developerId || !resolvePlayAccount) {
-      throw runtimeError('conflict', 'Play 개발자 계정을 선택해 제출을 다시 승인해 주세요.');
+    if (!submission.accountId || !(submission.developerId || submission.store === 'appstore') || !resolvePlayAccount) {
+      throw runtimeError('conflict', '개발자 계정을 선택해 제출을 다시 승인해 주세요.');
     }
     await resolvePlayAccount(submission, { verifyAccess: true });
     if (await fingerprint(run.workspacePath) !== node.approval.sourceFingerprint) {
@@ -1020,7 +1020,7 @@ export function createRuntime({ orca, now = Date.now, receiptRoot = path.join(ho
       if (existing?.pruned) throw runtimeError('conflict', '이 요청은 이미 실행 ' + existing.id + '(' + existing.status + ')을(를) 만들었고, 그 기록은 보관 한도로 정리됐습니다. 다시 만들지 않습니다. 새 요청이면 새 requestId를 쓰세요.');
       if (existing) return clone(existing);
       if (state.runs.length >= MAX_RUNS) throw runtimeError('too_large', '최대 40개 실행을 보관합니다. 기존 실행을 완료한 뒤 보관 정리를 진행하세요.');
-      const plan = await planRunInput(input, { call, inspectRepository, readPlayApp, settings: orca.settings, runs: [...state.runs, ...state.archivedRuns] });
+      const plan = await planRunInput(input, { call, inspectRepository, readPlayApp, readAppStoreApp, settings: orca.settings, runs: [...state.runs, ...state.archivedRuns] });
       const { goal, projectId } = plan;
       const run = createRun({
         id: id(), goal, projectId, assignments: input.assignments || {},

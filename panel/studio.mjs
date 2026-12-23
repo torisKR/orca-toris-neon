@@ -2,6 +2,7 @@ import { e, statusNames, badge, localDate, todayDate, title, button, options, go
 import { playFiltersForSelect, filteredPlayApps, playResultCount, playAppList } from './play.mjs';
 import { flowTypeSwitch, improveFields, diagnoseFields, resumeList, candidateList, newRunPayload, catalogApprovalInput } from './newflow.mjs';
 import { stageApprovalForm } from './approval.mjs';
+import { loadIosApps, iosSubmission } from './iosrelease.mjs';
 import { transitions, snapshotStates, eccOverride, stageState, STATE_LABELS } from './teams.mjs';
 import { collabStrip, relay, inspector, attachCard, people, assignmentForm, teamNavigator } from './flow.mjs';
 import { runResult, artifactCacheKey, artifactId } from './result.mjs';
@@ -156,7 +157,7 @@ async function hydrateTab() {
     }
   }
   if(tab==='studio'&&!ui.newRun) {
-    const [data]=await Promise.all([request('play.submissionAccounts'),loadSelectedDetail()]);
+    const [data]=await Promise.all([request('play.submissionAccounts'),loadSelectedDetail(),loadIosApps(request,ui.state?.runs??[])]);
     if(epoch===navigation&&ui.tab===tab)submissionAccounts=data;
     // "Published" is shown only from Play's observed status, so read it when a run has an approved submission.
     if((ui.state?.runs??[]).some(r=>r.nodes?.some(n=>n.approval?.submission?.developerId))){try{ui.play=await request('play.list');ui.playError=null;}catch(err){ui.play=null;ui.playError=err.message;}}
@@ -609,8 +610,8 @@ app.addEventListener('click',async event=>{
   if(action==='redo-visual'){const item=(ui.state?.runs??[]).find(r=>r.id===target.dataset.run);if(!item)return;const created=await request('runs.create',redoVisualInput(item));leaveView();ui.runId=created.id;ui.nodeId=null;toast('codex로 디자인·에셋을 다시 만드는 개선 흐름을 만들었습니다. 시작은 직접 누르세요.');render();await loadSelectedDetail();return;}
   if(action==='load-artifact'){await loadArtifact(target.dataset.run,target.dataset.path);return;}
   if(action==='export-history'){target.disabled=true;const done=await exportHistory({runId:target.dataset.run,confirm:target.dataset.confirm==='true',request}).catch(err=>({pending:null,error:err.message}));ui.exportConfirm=done.pending??null;render();(done.pending?app.querySelector('[data-action="export-history"][data-confirm="true"]'):[...app.querySelectorAll('[data-action="export-history"]')].find(item=>item.dataset.run===target.dataset.run))?.focus?.();toast(done.error?'내보내지 않았습니다: '+done.error:done.message,Boolean(done.error));return;}
-  if(action==='improve-result'){const item=run()?.id===target.dataset.run?run():(ui.state?.runs??[]).find(r=>r.id===target.dataset.run);if(!item)return;leaveView();Object.assign(ui.drafts,{'new-run.flowType':'improve','new-run.projectId':item.projectId,'new-run.parentRunId':item.id});ui.newRun=true;ui.tab='studio';render();document.querySelector('#app-goal')?.focus?.();if(!ui.play){try{ui.play=await request('play.list');}catch(err){toast('Play 계정을 불러오지 못했습니다: '+err.message);}render();}return;}
-  if(action==='flow-type'){ui.drafts['new-run.flowType']=target.dataset.type;render();if(['improve','diagnose'].includes(target.dataset.type)&&!ui.play){try{ui.play=await request('play.list');}catch(err){toast('Play 계정을 불러오지 못했습니다: '+err.message);}render();}return;}
+  if(action==='improve-result'){const item=run()?.id===target.dataset.run?run():(ui.state?.runs??[]).find(r=>r.id===target.dataset.run);if(!item)return;leaveView();Object.assign(ui.drafts,{'new-run.flowType':'improve','new-run.projectId':item.projectId,'new-run.parentRunId':item.id});ui.newRun=true;ui.tab='studio';render();document.querySelector('#app-goal')?.focus?.();if(!ui.play){try{[ui.play]=await Promise.all([request('play.list'),loadIosApps(request)]);}catch(err){toast('Play 계정을 불러오지 못했습니다: '+err.message);}render();}return;}
+  if(action==='flow-type'){ui.drafts['new-run.flowType']=target.dataset.type;render();if(['improve','diagnose'].includes(target.dataset.type)&&!ui.play){try{[ui.play]=await Promise.all([request('play.list'),loadIosApps(request)]);}catch(err){toast('Play 계정을 불러오지 못했습니다: '+err.message);}render();}return;}
   if(action==='close-new'){leaveView();ui.newRun=false;render();loadSelectedDetail();return;}
   if(action==='new-account'){leaveView();clearDraft('account');ui.newAccount=true;ui.tab='play';render();return;}
   if(action==='close-account'){leaveView();ui.newAccount=false;clearDraft('account');render();return;}
@@ -739,7 +740,7 @@ app.addEventListener('submit',async event=>{
       await request('runs.updateAssignments',{runId:form.dataset.run,assignments});clearDraft('assignments');toast('팀 배정을 저장했습니다.');
     } else if(form.id==='approval') {
       const input={runId:form.dataset.run,nodeId:form.dataset.node,note:values.note};
-      if(values.actualSubmission) {
+      if(values.actualSubmission&&'iosApp' in values)input.submission=iosSubmission(form.dataset.node,values);else if(values.actualSubmission) {
         const account=submissionAccounts.find(item=>playAccountValue(item)===values.playAccount);
         if(!account)throw new Error('Play 개발자 계정을 선택해 주세요.');
         if(!values.packageName||!values.track||!Number.isInteger(Number(values.versionCode))||Number(values.versionCode)<1)throw new Error('제출할 패키지·트랙·버전 코드를 모두 입력해 주세요.');

@@ -1,9 +1,10 @@
 /**
  * What a person's approval of a gated stage may carry beyond "prepare and review" (runs.approve):
- * an actual Play submission target (internal/release) or the Play Console product catalog they
+ * an actual Play or App Store submission target (internal/release) or the Play Console product catalog they
  * created (catalog, src/catalog.mjs). One gate, two scopes; autonomy never supplies either.
  */
 import { productCatalogApproval } from './catalog.mjs';
+import { isIosRun, IOS_TRACKS, IOS_VERSION, BUNDLE_ID } from './iosrelease.mjs';
 
 const invalid = (message) => Object.assign(new Error(message), { code: 'invalid_params' });
 const text = (value, label, max) => {
@@ -28,6 +29,19 @@ async function submissionScope(input, resolvePlayAccount) {
   return { ...account, packageName, track, versionCode };
 }
 
+/** TestFlight (internal) or App Store review (release) of one bundle id, version and build number. */
+async function iosSubmissionScope(input, resolveAccount) {
+  const { accountId, packageName, track, versionName, versionCode } = input.submission ?? {};
+  if (!BUNDLE_ID.test(String(packageName ?? '')) || packageName.length > 200) throw invalid('정확한 iOS 번들 ID가 필요합니다.');
+  if (!IOS_VERSION.test(String(versionName ?? '')) || !IOS_VERSION.test(String(versionCode ?? ''))) throw invalid('버전과 빌드 번호는 1.2.0처럼 숫자와 점으로 적어야 합니다.');
+  const expected = IOS_TRACKS[input.nodeId];
+  if (!expected || track !== expected) throw invalid('이 단계에서 승인할 수 있는 App Store 대상이 아닙니다.');
+  if (!input.note || input.note.trim().length < 10) throw invalid('실제 제출은 대상과 검증 결과를 확인한 명시적 승인 메모가 필요합니다.');
+  if (!resolveAccount) throw Object.assign(new Error('App Store 계정 설정을 불러올 수 없습니다.'), { code: 'unavailable' });
+  const target = { store: 'appstore', accountId, packageName, track, versionName: String(versionName), versionCode: String(versionCode) };
+  return { ...target, ...await resolveAccount(target) };
+}
+
 /**
  * The extra approval fields for `run`'s stage `input.nodeId`, or {} for a plain scope approval.
  * A human-only stage (humanApproval) cannot be approved without its product catalog.
@@ -36,6 +50,6 @@ export async function approvalScope(run, input, { resolvePlayAccount, fingerprin
   const node = run.nodes.find((item) => item.id === input.nodeId);
   if (node?.humanApproval || input.productCatalog !== undefined) return productCatalogApproval(run, input);
   if (input.submission === undefined) return {};
-  const submission = await submissionScope(input, resolvePlayAccount);
+  const submission = isIosRun(run) ? await iosSubmissionScope(input, resolvePlayAccount) : await submissionScope(input, resolvePlayAccount);
   return { submission, sourceFingerprint: await fingerprint(run.workspacePath) };
 }

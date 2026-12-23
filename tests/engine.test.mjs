@@ -398,7 +398,7 @@ test('templates are a validated choice: new-app is the default graph, unknown te
   assert.throws(() => templateGraph('improve', {}), thrown('invalid_input'));
   assert.throws(() => templateGraph('improve', { kind: 'rewrite' }), thrown('invalid_input'));
   assert.throws(() => templateGraph('improve', { kind: 'bugfix', payments: true }), thrown('invalid_input'), 'payments is a feature option only');
-  assert.deepEqual(Object.keys(IMPROVE_KINDS), ['bugfix', 'feature', 'design', 'performance', 'maintenance', 'release', 'listing', 'policy']);
+  assert.deepEqual(Object.keys(IMPROVE_KINDS), ['bugfix', 'feature', 'design', 'performance', 'maintenance', 'release', 'listing', 'policy', 'ios']);
 });
 
 test('each improvement kind has its own short graph, always starting from identity and reusing build and test', () => {

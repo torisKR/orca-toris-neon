@@ -94,6 +94,7 @@ export function normalizeItem(input, { id, at }) {
     if (typeof input.appDir !== 'string' || input.appDir.length > 200 || !APP_DIR.test(input.appDir) || input.appDir.split('/').includes('..')) invalid('앱 폴더는 저장소 안의 상대 경로여야 합니다(예: apps/mobile).');
     item.appDir = input.appDir;
   }
+  if (item.after.deploy === 'bot' && item.kind === 'ios') invalid('iOS 출시는 Play 배포 봇에 넘기지 않습니다. 배포를 끄세요.');
   if (item.after.deploy === 'bot' && !item.packageName) invalid('배포 봇에 넘기려면 패키지 이름이 필요합니다.');
   return item;
 }

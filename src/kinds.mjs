@@ -5,6 +5,7 @@
  * Pure: a run in, text or a normalized field out. Refusals are report-form errors the agent fixes.
  */
 import { REPORT_LIMITS, CONDITION_KEYS } from './reportlimits.mjs';
+import { isIosTrack, IOS_TRACKS, IOS_VERSION, BUNDLE_ID, IOS_LINK_SHAPE } from './iosrelease.mjs';
 
 const fail = (message) => { throw Object.assign(new Error(message), { code: 'invalid_report' }); };
 const text = (value, label, max) => {
@@ -75,13 +76,14 @@ function releaseLinkOf(value) {
   if (!object(value)) fail('releaseLink는 {"commit", "artifact", "packageName", "track", "versionCode"} 객체여야 합니다.');
   const commit = text(value.commit, 'releaseLink.commit', 40);
   if (!COMMIT.test(commit)) fail('releaseLink.commit은 빌드한 소스의 Git 커밋 해시(7~40자리 16진수)여야 합니다.');
-  const packageName = text(value.packageName, 'releaseLink.packageName', 200);
-  if (!PACKAGE.test(packageName)) fail('releaseLink.packageName이 Android 패키지 이름 형식이 아닙니다.');
-  const versionCode = String(value.versionCode ?? '');
-  if (!/^[1-9]\d{0,9}$/.test(versionCode) || Number(versionCode) > MAX_VERSION_CODE) fail('releaseLink.versionCode는 양의 정수여야 합니다.');
+  const packageName = text(value.packageName, 'releaseLink.packageName', 200), ios = isIosTrack(value.track);
+  if (!(ios ? BUNDLE_ID : PACKAGE).test(packageName)) fail(ios ? 'releaseLink.packageName이 iOS 번들 ID 형식이 아닙니다.' : 'releaseLink.packageName이 Android 패키지 이름 형식이 아닙니다.');
+  const versionCode = String(value.versionCode ?? ''), versionName = String(value.versionName ?? '');
+  if (ios && (!IOS_VERSION.test(versionCode) || !IOS_VERSION.test(versionName))) fail('releaseLink.versionName(버전)과 versionCode(빌드 번호)는 1.2.0처럼 숫자와 점이어야 합니다.');
+  if (!ios && (!/^[1-9]\d{0,9}$/.test(versionCode) || Number(versionCode) > MAX_VERSION_CODE)) fail('releaseLink.versionCode는 양의 정수여야 합니다.');
   if (value.sha256 !== undefined && !/^[0-9a-f]{64}$/i.test(String(value.sha256))) fail('releaseLink.sha256은 64자리 16진수여야 합니다.');
   return { commit, artifact: text(value.artifact, 'releaseLink.artifact', 1000), ...(value.sha256 === undefined ? {} : { sha256: String(value.sha256).toLowerCase() }),
-    packageName, track: text(value.track, 'releaseLink.track', 80), versionCode };
+    packageName, track: text(value.track, 'releaseLink.track', 80), ...(ios ? { versionName } : {}), versionCode };
 }
 
 const KIND_FIELDS = ['comparison', 'measurement', 'releaseLink'];
@@ -132,6 +134,9 @@ export function requireKindProof(run, nodeId, report) {
   if (kind === 'release' && SUBMISSION_STAGES.has(nodeId) && !report.releaseLink) {
     fail('"releaseLink": {"commit", "artifact", "packageName", "track", "versionCode"}로 이 빌드의 소스 커밋과 아티팩트, 대상을 연결하세요.');
   }
+  if (kind === 'ios' && SUBMISSION_STAGES.has(nodeId) && report.releaseLink?.track !== IOS_TRACKS[nodeId]) {
+    fail(IOS_LINK_SHAPE + '로 이 빌드의 소스 커밋과 IPA, 대상을 연결하세요. 이 단계의 track은 "' + IOS_TRACKS[nodeId] + '"입니다.');
+  }
 }
 
 const CONDITIONS_SHAPE = '{"device": "기기·OS", "size": "화면 크기(해상도·글꼴 배율)", "language": "언어·지역(예: ko-KR)", "data": "화면에 쓴 데이터(예: 샘플 식물 3개)"}';
@@ -159,6 +164,7 @@ function performanceWork(run, node) {
     'scenario·environment 문자열은 그대로 복사하세요. 같은 조건으로 잴 수 없으면 outcome failed와 failureClass "external"로 보고하세요. 개선율은 Neon이 두 측정에서 계산하니 직접 적지 마세요.'].join('\n');
 }
 function releaseWork(run, node) {
+  if (SUBMISSION_STAGES.has(node.id) && run.improvement?.kind === 'ios') return '출시 연결: ' + IOS_LINK_SHAPE + '를 보고서에 적으세요. 이 단계의 track은 "' + IOS_TRACKS[node.id] + '"입니다. Neon이 그 IPA를 직접 읽어 해시·번들 ID·버전·빌드 번호를 승인한 대상과 대조하고, 다르면 이 단계를 멈춥니다. 실제 제출은 사용자가 승인한 대상에만 하고, 승인이 없으면 준비만 합니다.';
   if (SUBMISSION_STAGES.has(node.id)) return '출시 연결: ' + RELEASE_LINK_SHAPE + '를 보고서에 적으세요. Neon이 그 파일을 직접 읽어 해시·패키지·versionCode·서명 인증서를 승인한 대상과 대조하고, 다르면 이 단계를 멈춥니다. 계정은 사용자의 승인에서 연결합니다. 실제 제출은 사용자가 승인한 대상에만 하고, 승인이 없으면 준비만 합니다.';
   if (node.id !== 'test') return '';
   const last = run.improvement?.lastVerified;
@@ -167,11 +173,12 @@ function releaseWork(run, node) {
     '`git diff --stat ' + last.commit + '..HEAD`로 범위를 정하고, 바뀐 영역의 테스트와 릴리스 빌드는 반드시 실행하세요. 다시 실행하지 않은 검증은 "notVerified"에 적으세요.',
     '그 커밋을 이 저장소에서 찾을 수 없으면 전체를 다시 검증하세요.'].join('\n');
 }
-const WORK = { design: designWork, performance: performanceWork, release: releaseWork };
+const WORK = { design: designWork, performance: performanceWork, release: releaseWork, ios: releaseWork };
 const REVIEW = {
   design: '검토: 작업 보고서의 screenshot이 실제 앱 화면이고 mockup이 시안으로 표시됐는지, comparison의 촬영 조건이 이미지와 맞는지 확인하세요.',
   performance: '검토: measurement의 값이 실제 측정 기록(로그·명령 출력)과 맞는지, 재측정이 기준과 같은 조건인지 확인하세요.',
   release: '검토: releaseLink의 커밋·아티팩트·패키지·트랙·versionCode가 실제 빌드와 일치하는지 확인하세요.',
+  ios: '검토: releaseLink의 커밋·IPA·번들 ID·버전·빌드 번호가 실제 빌드와 일치하는지, 신규 출시인지 업데이트인지가 App Store 관측과 맞는지 확인하세요.',
 };
 
 /** The kind's extra instruction for this stage; '' outside the design, performance and release kinds. */

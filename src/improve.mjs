@@ -6,8 +6,9 @@ import { templateGraph, IMPROVE_KINDS } from './engine.mjs';
 import { candidatesContract } from './candidates.mjs';
 import { fileIo } from './ecc.mjs';
 import { projectPlatform, WEB_RELEASE_DONE, WEB_NOTE } from './kinds.mjs';
+import { isIosRun, iosContext, IOS_RULE, IOS_BRIEFS, BUNDLE_ID } from './iosrelease.mjs';
 
-export const KIND_LABELS = Object.freeze({ bugfix: '오류 수정', feature: '기능 추가', design: '디자인·에셋 개선', performance: '성능 최적화', maintenance: '유지보수', release: '출시 업데이트', listing: '스토어 설명·스크린샷 개선', policy: '정책·권한 점검' });
+export const KIND_LABELS = Object.freeze({ bugfix: '오류 수정', feature: '기능 추가', design: '디자인·에셋 개선', performance: '성능 최적화', maintenance: '유지보수', release: '출시 업데이트', listing: '스토어 설명·스크린샷 개선', policy: '정책·권한 점검', ios: 'iOS 출시' });
 /** What "done" means for each kind; every brief of the run carries it. */
 export const KIND_DONE = Object.freeze({
   bugfix: '같은 증상이 수정 전에는 실패하고 수정 후에는 통과함을 근거와 함께 보여야 완료입니다.',
@@ -18,6 +19,7 @@ export const KIND_DONE = Object.freeze({
   release: '마지막 검증 이후 바뀐 것만 다시 검증하고, 소스·빌드·계정·패키지·트랙·버전이 서로 연결돼야 하며, 실제 제출은 사람이 승인합니다.',
   listing: '스토어 설명과 릴리스 노트는 현재 앱에 실제로 있는 기능만 말하고, 스크린샷은 기기·화면 크기·언어·데이터를 적은 실제 앱 캡처여야 완료입니다. 시안은 시안으로 표시하고, Play Console 반영은 사람이 합니다.',
   policy: '현재 소스의 권한 선언, targetSdk, 데이터 보안 양식, 결제·광고 정책 해당 여부를 공식 근거와 확인 날짜로 점검하면 완료입니다. 소스와 스토어 설정은 바꾸지 말고, 필요한 조치는 목록으로 남기세요.',
+  ios: '신규 출시인지 업데이트인지와 버전을 App Store 관측으로 밝히고, 소스·IPA·번들 ID·버전·빌드 번호가 서로 연결돼야 하며, TestFlight 업로드와 심사 제출은 각각 사람이 승인합니다. 심사 대기는 출시가 아닙니다.',
 });
 export const UPDATE_RULE = '이것은 이미 출시된 기존 앱입니다. 동작하는 기능과 사용자 데이터를 보존하고, 개선 기획이 정한 범위만 바꾸세요. 패키지명, 서명 키, 이미 판매한 구매·구독, 저장된 사용자 데이터 형식은 바꾸거나 무효화하지 마세요.';
 const PACKAGE = /^[A-Za-z]\w*(?:\.[A-Za-z]\w*)+$/;
@@ -41,6 +43,9 @@ export const IMPROVE_BRIEFS = Object.freeze({
   release: '업데이트 빌드를 진단 기준선과 대조해 "깨뜨리면 안 되는 것"이 지켜졌는지, 단계적 출시 비율과 되돌리기 계획을 검토하세요.',
 });
 
+/** A stage's update brief; an iOS release has its own (src/iosrelease.mjs). */
+export const improveBrief = (run, id) => (isIosRun(run) && IOS_BRIEFS[id]) || IMPROVE_BRIEFS[id];
+
 /** The identity stage's findings, for every later brief: the app must stay what it is. */
 export function identityInstruction(run) {
   const identity = run.nodes?.find((node) => node.id === 'identity');
@@ -58,7 +63,8 @@ export function improvementContext(run) {
   if (!['improve', 'diagnose'].includes(run?.template)) return '';
   const info = run.improvement ?? {};
   const play = info.playLink;
-  const store = play
+  const ios = isIosRun(run);
+  const store = ios ? iosContext(info.appStoreLink) : play
     ? 'Play 연결: ' + play.accountName + ' · ' + play.packageName + ' · 상태 ' + (play.status ?? '미확인') +
       (play.tracks?.length ? ' · ' + play.tracks.map((track) => track.track + ' versionCode ' + (track.versionCodes?.join('/') || '없음') + (track.state ? ' (' + track.state + ')' : '')).join(', ') : '') +
       (play.observedAt ? ' · 관측 ' + play.observedAt : '') + '. 평점·리뷰는 플러그인이 수집하지 않으니 필요하면 Play Console에서 확인할 항목으로 남기세요.'
@@ -66,7 +72,7 @@ export function improvementContext(run) {
   const done = info.platform === 'web' && info.kind === 'release' ? WEB_RELEASE_DONE : KIND_DONE[info.kind];
   const kind = info.kind ? '개선 종류: ' + KIND_LABELS[info.kind] + (info.options?.payments ? ' + 결제' : '') + (info.options?.design ? ' + 디자인' : '') + '. ' + done : '진단만 하기: 개선 후보를 찾고 바꾸지는 않습니다.';
   const parent = info.parent ? '이전 결과(' + info.parent.runId + ')에서 이어서 개선합니다. 이전 보고서는 바꾸지 말고 새 결과로 남기세요:\n' + info.parent.summary : '';
-  return [UPDATE_RULE, '기존 앱: ' + (info.projectName ?? '프로젝트') + ' · ' + kind, info.platform === 'web' ? WEB_NOTE : store, identityInstruction(run), parent].filter(Boolean).join('\n');
+  return [ios ? IOS_RULE : UPDATE_RULE, '기존 앱: ' + (info.projectName ?? '프로젝트') + ' · ' + kind, info.platform === 'web' ? WEB_NOTE : store, identityInstruction(run), parent].filter(Boolean).join('\n');
 }
 
 /** Monetization: installed billing skills found at launch (src/visual.mjs), else the official docs. */
@@ -85,10 +91,10 @@ const invalid = (message) => Object.assign(new Error(message), { code: 'invalid_
 /**
  * Validates the new-flow input for an update (or a diagnosis, which needs no kind): a known kind and
  * options, an Orca project that is a local Git repository with commits, and an optional Play package
- * that belongs to a configured account. A web project (src/kinds.mjs projectPlatform) gets no Play stages,
+ * (or, for an iOS release, App Store app) that belongs to a configured account. A web project (src/kinds.mjs projectPlatform) gets no Play stages,
  * Play billing or Play link.
  */
-export async function prepareImprovement(input, { call, inspectRepository, readPlayApp, detectPlatform = (root) => projectPlatform(root, fileIo) }, { diagnose = false } = {}) {
+export async function prepareImprovement(input, { call, inspectRepository, readPlayApp, readAppStoreApp, detectPlatform = (root) => projectPlatform(root, fileIo) }, { diagnose = false } = {}) {
   const kind = diagnose ? null : input?.kind;
   const options = { design: Boolean(input?.options?.design), payments: Boolean(input?.options?.payments) };
   const graph = (web) => {
@@ -113,10 +119,19 @@ export async function prepareImprovement(input, { call, inspectRepository, readP
     try { playLink = await readPlayApp({ accountId, packageName }); }
     catch (error) { throw invalid(String(error?.message ?? error)); }
   }
+  let appStoreLink = null;
+  if (kind === 'ios' && input.appStoreLink) {
+    const { accountId, bundleId } = input.appStoreLink;
+    if (typeof accountId !== 'string' || !accountId || accountId.length > 200) throw invalid('App Store 계정을 선택하세요.');
+    if (typeof bundleId !== 'string' || bundleId.length > 200 || !BUNDLE_ID.test(bundleId)) throw invalid('iOS 번들 ID 형식이 올바르지 않습니다.');
+    if (!readAppStoreApp) throw invalid('App Store 계정 정보를 읽을 수 없습니다.');
+    try { appStoreLink = await readAppStoreApp({ accountId, bundleId }); }
+    catch (error) { throw invalid(String(error?.message ?? error)); }
+  }
   // Plan 5.3: a rejected release gets no fix without the reason Play Console gave; checking it (policy, diagnosis) may run.
   const reason = typeof input.rejectionReason === 'string' ? input.rejectionReason.trim() : '';
-  if (playLink?.status === 'rejected' && kind && kind !== 'policy' && !reason) {
+  if (playLink?.status === 'rejected' && kind && !['policy', 'ios'].includes(kind) && !reason) {
     throw invalid('연결한 Play 앱의 최근 릴리스가 승인되지 않았습니다. 실제 반려 사유 없이 고치지 않습니다. Play Store 탭에서 Play Console의 반려 사유를 붙여 넣고 시작하세요.');
   }
-  return { kind, options, improvement: { kind, options, projectName: project.name ?? null, playLink, platform } };
+  return { kind, options, improvement: { kind, options, projectName: project.name ?? null, playLink, platform, ...(appStoreLink ? { appStoreLink } : {}) } };
 }

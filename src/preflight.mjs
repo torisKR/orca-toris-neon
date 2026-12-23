@@ -9,6 +9,7 @@
  */
 import { homedir } from 'node:os';
 import { detectStack } from './ecc.mjs';
+import { isIosRun } from './iosrelease.mjs';
 import { gitRepositoryState } from './repository.mjs';
 import { probeHostTools, readProjectFacts, hostIo } from './hostprobe.mjs';
 
@@ -88,14 +89,25 @@ function submitReasons({ stacks, source, label }, tools, project, play) {
   return [signingReason(stacks, source, project), upload, account];
 }
 
+/** An iOS release (src/iosrelease.mjs) needs Xcode where Android needs its SDK, and an App Store account to submit. */
+function iosReasons(node, { tools = {}, appStore = {} }) {
+  const reasons = SDK_STAGES.has(node.id) && !tools.xcode ? [reason('check', 'Xcode를 응용 프로그램 폴더에서 찾지 못했습니다.', '다른 이름이나 위치에 설치했다면 그대로 두어도 됩니다. 없으면 Mac에 Xcode를 설치하세요.')] : [];
+  if (!SUBMIT_STAGES.has(node.id)) return reasons;
+  if (!tools.fastlane) reasons.push(reason('check', 'iOS 업로드 도구(fastlane)를 찾지 못했습니다.', '승인 후 Xcode에서 직접 올리거나 fastlane을 설치하세요.'));
+  if (!appStore.linked && !appStore.apps) reasons.push(appStore.apps === 0 ? reason('check', '점검한 App Store 앱이 없어 제출 없이 준비만 합니다.', 'App Store 탭에서 계정을 연결하고 지금 점검을 누르세요.')
+    : reason('check', 'App Store 계정 연결을 확인하지 못했습니다.', 'App Store 탭에서 계정 상태를 확인하세요.'));
+  return reasons;
+}
+
 function reasonsFor(node, facts) {
   const { stack, tools = {}, project = {}, play = {} } = facts;
-  const stacks = stack?.stacks ?? [];
+  const stacks = (stack?.stacks ?? []).filter((name) => !facts.appStore || name !== 'android'); // an iOS release builds without the Android SDK
   const reasons = facts.repository?.state && facts.repository.state !== 'ok' ? [facts.repository] : [];
   if (SDK_STAGES.has(node.id)) reasons.push(...sdkReasons(stacks, tools, project));
   if (SOFT_SDK_STAGES.has(node.id)) reasons.push(...sdkReasons(stacks, tools, project).map((item) => item && { ...item, state: 'check' }));
-  if (EXPORT_STAGES.has(node.id)) reasons.push(...exportReasons(stacks, tools, project, stack?.source));
-  if (SUBMIT_STAGES.has(node.id)) reasons.push(...submitReasons({ stacks, source: stack?.source, label: stack?.label }, tools, project, play));
+  if (facts.appStore) reasons.push(...iosReasons(node, facts));
+  if (EXPORT_STAGES.has(node.id) && !facts.appStore) reasons.push(...exportReasons(stacks, tools, project, stack?.source));
+  if (SUBMIT_STAGES.has(node.id) && !facts.appStore) reasons.push(...submitReasons({ stacks, source: stack?.source, label: stack?.label }, tools, project, play));
   const seen = new Set();
   return reasons.filter((item) => item && !seen.has(item.text) && seen.add(item.text));
 }
@@ -142,7 +154,7 @@ const within = async (promise, ms, what) => {
 };
 
 /** `runs.preflight` and the check before `runs.start`: one bounded check per run, cached for a minute. */
-export function createPreflight({ getRun, call, submissionAccounts, inspectRepository = gitRepositoryState,
+export function createPreflight({ getRun, call, submissionAccounts, appStoreApps, inspectRepository = gitRepositoryState,
   probeTools = () => probeHostTools({ home: homedir() }), readProject = readProjectFacts, detect = detectStack, exists = hostIo.exists,
   log = () => {}, now = Date.now, ttlMs = PREFLIGHT_TTL_MS, stepMs = STEP_MS, toolsMs = TOOLS_MS, overallMs = OVERALL_MS } = {}) {
   const results = new Map(), pending = new Map();
@@ -187,6 +199,13 @@ export function createPreflight({ getRun, call, submissionAccounts, inspectRepos
     if (!Array.isArray(listed.value)) failed(notices, listed.value ? { error: new Error('응답 형식이 올바르지 않음') } : listed, 'Play 제출 계정 목록');
     return { linked: false, accounts: Array.isArray(listed.value) ? listed.value.length : null };
   };
+  /** Set only for an iOS release run; its Play facts are not read. */
+  const appStoreFacts = async (run, notices) => {
+    if (run.improvement?.appStoreLink) return { linked: true, apps: null };
+    const listed = await bounded(appStoreApps, stepMs);
+    if (!Array.isArray(listed.value)) failed(notices, listed.value ? { error: new Error('응답 형식이 올바르지 않음') } : listed, 'App Store 앱 목록');
+    return { linked: false, apps: Array.isArray(listed.value) ? listed.value.length : null };
+  };
   const localFacts = async (root, goal, notices) => {
     const local = await bounded(async () => {
       const stack = await detect({ workspacePath: root, goal });
@@ -199,10 +218,11 @@ export function createPreflight({ getRun, call, submissionAccounts, inspectRepos
   const compute = async (runId, force) => {
     const run = await getRun(runId);
     const notices = [];
-    const [{ root, repository: repo }, host, play] = await Promise.all([repository(run, notices), hostTools(force), playFacts(run, notices)]);
+    const ios = isIosRun(run);
+    const [{ root, repository: repo }, host, play, appStore] = await Promise.all([repository(run, notices), hostTools(force), ios ? {} : playFacts(run, notices), ios ? appStoreFacts(run, notices) : null]);
     if (!host.value) failed(notices, host, '설치된 SDK·도구');
     const { stack, project } = await localFacts(root, run.goal, notices);
-    const facts = { repository: repo, stack, tools: host.value ?? { conclusive: false }, project, play, notices };
+    const facts = { repository: repo, stack, tools: host.value ?? { conclusive: false }, project, play, ...(appStore ? { appStore } : {}), notices };
     return { runId, at: new Date(now()).toISOString(), ...classifyStages(run, facts) };
   };
   return {
