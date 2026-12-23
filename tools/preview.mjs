@@ -59,7 +59,8 @@ export function createPreviewModel({ liveAt = PREVIEW_STAMP, focusNow = Date.now
   const projects=projectsSample.map(([slug,label],index)=>({id:index?'preview-project-'+(index+1):'preview-project',name:slug,displayName:label,kind:'git',hostId:'local',path:'/example/'+slug}));
   const workspaces=projects.map((project,index)=>({id:index?'preview-workspace-'+(index+1):'preview-workspace',
     projectId:project.id,name:projectsSample[index][1],project:project.name,path:project.path,
-    hostId:'local',kind:'worktree',branch:'neon/preview-'+(index+1)}));
+    hostId:'local',kind:'worktree',branch:'neon/preview-'+(index+1),
+    status:{state:['working','inactive','working','permission'][index]??'inactive',unread:false,terminalCount:1,lastActivityAt:stamp-index*60000}}));
   let sample=createRun({id:'preview-demo',goal:'달빛 습관 · 하루 5분 루틴 앱',projectId:'preview-project',maxConcurrency:2,now:stamp-86400000});
   for(const node of sample.nodes) {
     node.agent=roles[node.id];node.reviewer='claude';
@@ -221,6 +222,7 @@ export function createPreviewModel({ liveAt = PREVIEW_STAMP, focusNow = Date.now
     }
     if(name==='state.get')return snapshot(input);
     if(name==='workspace.agents')return state.agents;
+    if(name==='workspace.live')return state.workspaces;
     if(name==='runs.get')return lookup(input.runId,true);
     if(name==='focus.snapshot')return focus.snapshot();
     if(name==='focus.update')return focus.update(input);

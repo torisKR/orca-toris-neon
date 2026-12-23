@@ -285,7 +285,7 @@ export function createRuntime({ orca, now = Date.now, receiptRoot = path.join(ho
   };
   const publishObservation = () => { state.revision += 1; postState(); };
   const invalidateWorkspaceAgents = () => {
-    invalidateCatalog('agents.list');
+    invalidateCatalog('agents.list', 'workspace.list');
     try { orca.panels?.post('workspace.agents.changed', {}); } catch {}
   };
   const persist = async ({ durable = false } = {}) => {
@@ -995,6 +995,7 @@ export function createRuntime({ orca, now = Date.now, receiptRoot = path.join(ho
 
   const handlers = {
     'workspace.agents': async () => (await catalogRead('agents.list'))?.agents ?? [],
+    'workspace.live': async () => (await catalogRead('workspace.list'))?.workspaces ?? [],
     'state.get': async (input = {}) => {
       // Read-only views must remain responsive while a serialized host launch is
       // pending. Every visible launch intent has already been reserved in state.

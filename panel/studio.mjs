@@ -18,6 +18,7 @@ import { createHandoffMemory } from './flowstate.mjs';
 import { mountRails, flowStill, toggleFlowMotion } from './flowview.mjs';
 import { observeRuns, stagesOf, runBanner, workshop, station, refreshRails } from './pixelview.mjs';
 import { attention, runRows, desks, teamRoom, chip, teamCard, workspaceRoom, miniPath } from './pixelrooms.mjs';
+import { liveSessions } from './livesessions.mjs';
 import { tickPixels, startTicker } from './pixeltick.mjs';
 import { scopeField, scopeLine, profileField, modelPlan, fallbackLine, redoVisualInput } from './runplan.mjs';
 const app = document.querySelector('#app');
@@ -190,9 +191,11 @@ async function refreshWorkspaceAgents() {
     while(workspaceAgentsDirty) {
       workspaceAgentsDirty=false;
       try {
-        const agents=await request('workspace.agents');
-        if(!ui.state||!Array.isArray(agents)||JSON.stringify(ui.state.agents)===JSON.stringify(agents))continue;
-        ui.state={...ui.state,agents};
+        const [agents,live]=await Promise.all([request('workspace.agents'),request('workspace.live')]);
+        if(!ui.state||!Array.isArray(agents))continue;
+        const workspaces=Array.isArray(live)?live:ui.state.workspaces;
+        if(JSON.stringify([ui.state.agents,ui.state.workspaces])===JSON.stringify([agents,workspaces]))continue;
+        ui.state={...ui.state,agents,workspaces};
         if(ui.tab!=='play')scheduleRender();
       } catch(error) { console.warn('Toris Neon: 현재 작업 공간의 상태를 갱신하지 못했습니다.',error); }
     }
@@ -234,7 +237,7 @@ function render({background=false}={}) {
   const selection=focusId && (focusId==='play-search'||focusId.startsWith('focus-'))?[document.activeElement.selectionStart,document.activeElement.selectionEnd,document.activeElement.selectionDirection]:null;
   const active=(ui.state?.runs??[]).filter(r=>r.status==='running').length;
   app.setAttribute('aria-busy',String(ui.busy));
-  app.innerHTML='<div class="shell"><header class="topbar"><div class="brand-mark" aria-hidden="true">N</div><div class="grow"><div class="brand-name">TORIS NEON</div><div class="brand-meta"><span>APP STUDIO</span><span>·</span><span>FOR ORCA</span></div></div><div class="top-actions"><button type="button" class="button small" data-focus-header data-action="focus-open" hidden></button><span class="status-label"><i class="dot '+(!ui.state?'offline':'')+'"></i>'+(active?active+'개 실행':ui.state?'연결됨':'연결 대기')+'</span><button class="icon-button" data-action="refresh" aria-label="새로고침" title="새로고침" '+(ui.busy?'disabled':'')+'>↻</button></div></header><nav class="nav" aria-label="주요 메뉴">'+[['today','오늘 이어하기'],['studio','Auto App'],['play','Play Store'],['agents','에이전트']].map(([id,label])=>'<button data-action="tab" data-tab="'+id+'" class="'+(ui.tab===id?'active':'')+'" aria-current="'+(ui.tab===id?'page':'false')+'">'+label+'</button>').join('')+'</nav><main class="main"><div class="update-notice" data-update-notice hidden>새 상태가 도착했습니다. 작성 중인 내용은 저장하거나 화면을 이동할 때 갱신됩니다.</div>'+(ui.error?'<div class="callout error page-error" role="alert">'+e(ui.error)+'</div>':'')+(ui.state?.warnings??[]).map(w=>'<div class="callout warning">'+e(w)+'</div>').join('')+(ui.tab==='today'?renderToday():ui.tab==='studio'?renderStudio():ui.tab==='play'?renderPlay():renderAgents())+'<footer class="footer"><span>상태와 근거를 남기는 앱 제작 공간</span><span>'+e(ui.state?.build?.label??'버전 확인 중')+' · Asia/Seoul</span></footer></main></div>';
+  app.innerHTML='<div class="shell"><header class="topbar"><div class="brand-mark" aria-hidden="true">N</div><div class="grow"><div class="brand-name">TORIS NEON</div><div class="brand-meta"><span>APP STUDIO</span><span>·</span><span>FOR ORCA</span></div></div><div class="top-actions"><button type="button" class="button small" data-focus-header data-action="focus-open" hidden></button><span class="status-label"><i class="dot '+(!ui.state?'offline':'')+'"></i>'+(active?active+'개 실행':ui.state?'연결됨':'연결 대기')+'</span><button class="icon-button" data-action="refresh" aria-label="새로고침" title="새로고침" '+(ui.busy?'disabled':'')+'>↻</button></div></header><nav class="nav" aria-label="주요 메뉴">'+[['today','오늘 이어하기'],['studio','Auto App'],['play','Play Store'],['agents','에이전트']].map(([id,label])=>'<button data-action="tab" data-tab="'+id+'" class="'+(ui.tab===id?'active':'')+'" aria-current="'+(ui.tab===id?'page':'false')+'">'+label+'</button>').join('')+'</nav><main class="main">'+liveSessions(ui.state?.workspaces,Date.now())+'<div class="update-notice" data-update-notice hidden>새 상태가 도착했습니다. 작성 중인 내용은 저장하거나 화면을 이동할 때 갱신됩니다.</div>'+(ui.error?'<div class="callout error page-error" role="alert">'+e(ui.error)+'</div>':'')+(ui.state?.warnings??[]).map(w=>'<div class="callout warning">'+e(w)+'</div>').join('')+(ui.tab==='today'?renderToday():ui.tab==='studio'?renderStudio():ui.tab==='play'?renderPlay():renderAgents())+'<footer class="footer"><span>상태와 근거를 남기는 앱 제작 공간</span><span>'+e(ui.state?.build?.label??'버전 확인 중')+' · Asia/Seoul</span></footer></main></div>';
   restoreDisclosures(app);mountRails(app);focusPanel.draw();
   ui.pendingUpdate=false;
   if(focusId) {
