@@ -2,7 +2,7 @@ import { createPrivateKey, createSign, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { productionStatus } from "./playstatus.mjs";
+import { isProduction, productionStatus } from "./playstatus.mjs";
 
 // GET-only release inspection. The OAuth token exchange is the sole POST.
 // https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases/list
@@ -20,6 +20,8 @@ const MAX_PACKAGES = 200;
 const MAX_PAGES = 20;
 const CACHE_TTL_MS = 3600000;
 const REQUEST_TIMEOUT_MS = 15000;
+// A test track that had no release is read once a day: most are never used, and every read counts against the quota.
+const EMPTY_TEST_TTL_MS = 24 * 3600000;
 // Google answers 403, not 429, when releases are listed too fast, not always for a short time: a key once read on slowly, once stayed blocked over 12 minutes (2026-12; undocumented).
 const QUOTA_RETRY_MS = 3000;
 const QUOTA_WAIT_MS = 45000; // longest one check waits before it leaves the rest for later
@@ -149,10 +151,16 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
     return work;
   };
   const iso = () => new Date(now()).toISOString();
-  const isFresh = observedAt => {
+  const isFresh = (observedAt, ttl = cacheTtlMs) => {
     const age = typeof observedAt === "string" ? now() - Date.parse(observedAt) : NaN;
-    return Number.isFinite(age) && age >= 0 && age < cacheTtlMs;
+    return Number.isFinite(age) && age >= 0 && age < ttl;
   };
+  const isTrackFresh = track => isFresh(track.observedAt, isProduction(track.track) || track.releases?.length ? cacheTtlMs : Math.max(cacheTtlMs, EMPTY_TEST_TTL_MS));
+  /** An empty test track seen within the day stands for this check; one a quota kept from being read again does too. */
+  const stands = track => Boolean(track && !isProduction(track.track) && !track.releases?.length && isTrackFresh(track) &&
+    (track.error ? track.error.code === "quota" : !track.stale));
+  // Read with another key or other settings: shown as stale, and never standing in for a new read.
+  const outdated = track => ({ ...track, stale: true, error: null });
   async function protection() {
     try { const result = await secrets.protection(); return { status: result?.status === "os-keyring" ? "os-keyring" : "unavailable" }; }
     catch { return { status: "unavailable" }; }
@@ -197,7 +205,7 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
     const apps = (cache.apps ?? []).filter(app => !selected.size || selected.has(app.packageName)).map(app => {
       const tracks = account.tracks.map(track => {
         const saved = app.tracks?.find(item => item.track === track);
-        return saved ? { ...saved, stale: Boolean(saved.stale || ageStale(saved.observedAt)) }
+        return saved ? { ...saved, stale: Boolean(saved.stale || !isTrackFresh(saved)) }
           : { track, releases: [], observedAt: null, attemptedAt: null, stale: true, error: null };
       });
       return { packageName: app.packageName, name: app.name, storeUrl: `https://play.google.com/store/apps/details?id=${encodeURIComponent(app.packageName)}`, tracks, ...summarizeApp(tracks) };
@@ -266,7 +274,7 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
       for (const id of new Set(moves.map(move => move.ownerId))) {
         const cache = await loadCache(id), known = new Set((cache.apps ?? []).map(app => app.packageName));
         const added = given(id).filter(({ app }) => !known.has(app.packageName))
-          .map(({ app }) => ({ ...app, tracks: (app.tracks ?? []).map(track => ({ ...track, stale: true })) }));
+          .map(({ app }) => ({ ...app, tracks: (app.tracks ?? []).map(outdated) }));
         if (added.length) await storeCache(id, { ...cache, checkedAt: null, apps: [...(cache.apps ?? []), ...added] });
       }
       const gone = new Set(moves.map(({ app }) => app.packageName));
@@ -342,7 +350,7 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
       throw error;
     }
   }
-  async function performCheck(accountId, force, moves) {
+  async function performCheck(accountId, { force, packageName: wanted, moves }) {
     const account = await getAccount(accountId);
     const before = await loadCache(accountId);
     const cachedView = accountView(account, before);
@@ -400,11 +408,14 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
     };
     const jobs = candidates.flatMap(app => account.tracks.map(track => ({ app, track })));
     const outcomes = new Array(jobs.length);
+    // Production first: when the quota runs out, what is live is what gets read.
+    const order = jobs.map((_, slot) => slot).sort((a, b) => Number(isProduction(jobs[b].track)) - Number(isProduction(jobs[a].track)) || a - b);
     let index = 0;
     await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, async () => {
       while (index < jobs.length) {
-        const slot = index++, { app, track } = jobs[slot];
+        const slot = order[index++], { app, track } = jobs[slot];
         const old = before.apps?.find(item => item.packageName === app.packageName)?.tracks?.find(item => item.track === track);
+        if (app.packageName !== wanted && stands(old)) { outcomes[slot] = { ...old, stale: false, error: null }; continue; }
         try {
           const releases = await readPatiently(app.packageName, track);
           outcomes[slot] = { track, releases, observedAt: iso(), attemptedAt: at, stale: false, error: null };
@@ -503,7 +514,7 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
         // paired with an apparently fresh result from the previous configuration.
         let cache = await loadCache(id);
         if (current) cache = { ...cache, checkedAt: null, discovery: { ...(cache.discovery ?? {}), stale: true },
-          apps: (cache.apps ?? []).map(app => ({ ...app, tracks: (app.tracks ?? []).map(track => ({ ...track, stale: true })) })) };
+          apps: (cache.apps ?? []).map(app => ({ ...app, tracks: (app.tracks ?? []).map(outdated) })) };
         await storeCache(id, cache);
         if (key) {
           tokens.delete(id);
@@ -535,11 +546,15 @@ export function createPlayService({ storage, secrets, fetch: fetcher = globalThi
         return { removed: account.id };
       });
     },
-    async check({ accountId, force = false } = {}) {
-      if (checks.has(accountId)) return checks.get(accountId);
+    /** `packageName` names an app whose every track must be read now, also an empty test track seen today. */
+    async check({ accountId, force = false, packageName } = {}) {
+      while (checks.has(accountId)) {
+        if (!packageName) return checks.get(accountId);
+        await checks.get(accountId).catch(() => {}); // that check may have left this app's empty tracks unread
+      }
       // Earlier edits finish first. Only a check that has started can block a later edit.
       const work = mutation.then(async () => {
-        const moves = [], observing = performCheck(accountId, Boolean(force), moves);
+        const moves = [], observing = performCheck(accountId, { force: Boolean(force), packageName, moves });
         activeChecks.set(accountId, observing);
         let view;
         try { view = await observing; } finally { activeChecks.delete(accountId); }

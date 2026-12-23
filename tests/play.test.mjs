@@ -692,3 +692,67 @@ test("a quota that stays used up ends the check, says it is not a permission pro
   assert.ok(result.apps.every(app => app.tracks.every(track => track.error.code === "quota")));
   assert.ok(h.reads() < 60, "120 tracks are not each asked again: " + h.reads());
 });
+
+// ---- fewer reads: an empty test track is read once a day ----
+const DAY = 24 * 3600000;
+/** Two apps: production is live, internal has a build, alpha is empty and beta holds what the test puts there. */
+async function quietTracks(extra = {}) {
+  const beta = [], read = [];
+  const h = harness(async url => {
+    if (url === PLAY_TOKEN_URL) return response({ access_token: "test-access-token", expires_in: 3600 });
+    if (url.includes("apps:search")) return response({ apps: [] });
+    const [, name, track] = /applications\/([^/]+)\/tracks\/([^/]+)\//.exec(url);
+    read.push(name.split(".").at(-1) + ":" + track);
+    if (extra.answer) { const answer = extra.answer(track); if (answer) return answer; }
+    return response({ releases: track === "beta" ? beta : track === "alpha" ? [] : [release()] });
+  }, { sleep: async ms => { h.tick(ms); } });
+  const account = await h.account({ packages: ["com.example.one", "com.example.two"] });
+  const check = async (input = {}) => { read.length = 0; const view = await h.service.check({ accountId: account.id, force: true, ...input }); return { view, read: [...read] }; };
+  return { ...h, account, beta, check };
+}
+
+test("a forced check reads production and used tracks, and an empty test track once a day", async () => {
+  const h = await quietTracks();
+  assert.equal((await h.check()).read.length, 8);
+  h.tick(2 * 3600000);
+  const second = await h.check();
+  assert.deepEqual(second.read.toSorted(), ["one:internal", "one:production", "two:internal", "two:production"]);
+  assert.equal(second.view.error, null);
+  const beta = second.view.apps[0].tracks.find(track => track.track === "beta");
+  assert.deepEqual([beta.stale, beta.observedAt], [false, "2026-11-19T05:00:00.000Z"], "it keeps the time it was really read");
+  h.beta.push(release("IN_REVIEW", 9));
+  h.tick(DAY);
+  const third = await h.check();
+  assert.equal(third.read.length, 8);
+  assert.equal(third.view.apps[0].tracks.find(track => track.track === "beta").releases[0].state, "in_review");
+});
+
+test("an app named in the check has every track read now, even while another check runs", async () => {
+  const h = await quietTracks();
+  await h.check();
+  h.beta.push(release("PUBLISHED", 9));
+  const running = h.service.check({ accountId: h.account.id, force: true });
+  const view = await h.service.check({ accountId: h.account.id, force: true, packageName: "com.example.one" });
+  await running;
+  const beta = name => view.apps.find(app => app.packageName === name).tracks.find(track => track.track === "beta").releases.length;
+  assert.deepEqual([beta("com.example.one"), beta("com.example.two")], [1, 0]);
+});
+
+test("changed account settings make the next check read every track again", async () => {
+  const h = await quietTracks();
+  await h.check();
+  await h.service.saveAccount({ id: h.account.id, serviceAccountJson: credential });
+  assert.equal((await h.check()).read.length, 8);
+});
+
+test("when the quota runs out production was read first, and a quota error does not make an empty track count as unread", async () => {
+  const state = { left: Infinity };
+  const h = await quietTracks({ answer: () => state.left-- > 0 ? null : quotaError() });
+  await h.check();
+  state.left = 2;
+  const cut = await h.check();
+  assert.deepEqual(cut.read.slice(0, 2), ["one:production", "two:production"]);
+  assert.ok(cut.view.apps.every(app => !app.tracks[0].error && app.tracks.at(-1).error.code === "quota"));
+  state.left = Infinity;
+  assert.equal((await h.check()).read.length, 4);
+});

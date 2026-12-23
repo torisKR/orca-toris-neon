@@ -119,7 +119,7 @@ export function playLinkHandlers({ play, links, getRuns, createRun }) {
     },
     'play.internalCheck': async (input = {}) => {
       const link = await links.resolve({ accountId: input.accountId, packageName: input.packageName });
-      const account = await play.check({ accountId: link.accountId, force: true });
+      const account = await play.check({ accountId: link.accountId, force: true, packageName: link.packageName });
       return { accountId: link.accountId, packageName: link.packageName, ...internalTestStatus({ link, app: appOf(account, link.packageName), runs: getRuns() }) };
     },
   };

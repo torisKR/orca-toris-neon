@@ -151,6 +151,6 @@ test('the handlers resolve the link first, plan the run through runs.create and 
   assert.equal(run.id, 'planned');
   assert.equal(created.length, 1);
   assert.doesNotMatch(JSON.stringify(created), /PRIVATE KEY|gserviceaccount/);
-  assert.deepEqual(checks, [{ accountId: 'acc-a', force: true }]);
+  assert.deepEqual(checks, [{ accountId: 'acc-a', force: true, packageName: 'com.example.water' }]);
   assert.equal(internal.state, 'no_build');
 });

@@ -3,7 +3,7 @@
 const ROW = { draft: "draft", not_sent_for_review: "draft", in_review: "in_review", approved_not_published: "approved_not_published",
   not_approved: "rejected", published: "published" };
 const RANK = { not_approved: 0, in_review: 1, approved_not_published: 2, draft: 3, not_sent_for_review: 3, unknown: 4 };
-const isProduction =name => name === "production" || name.endsWith(":production");
+export const isProduction = name => name === "production" || name.endsWith(":production");
 const top = release => Math.max(0, ...release.versionCodes);
 // A release with no build yet is work in progress, so it counts as newer than anything already live.
 const newness = release => release.versionCodes.length ? top(release) : Infinity;
