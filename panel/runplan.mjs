@@ -86,11 +86,11 @@ export const redoVisualStages = (item) => (item.nodes ?? []).filter((node) => no
 export function redoVisualButton(item) {
   const stages = redoVisualStages(item);
   if (!stages.length) return '';
-  return button('gpt-6.2-sol로 디자인·에셋 다시 만들기', 'redo-visual', 'data-run="' + e(item.id) + '" aria-label="gpt-6.2-sol로 디자인·에셋 다시 만들기: ' + e(stages.map((node) => VISUAL_TITLES[node.id] ?? node.id).join(', ')) + '은(는) ' + e(stages[0].fallback.to) + '로 만들어졌습니다"', 'small');
+  return button('gpt-6.3-astra로 디자인·에셋 다시 만들기', 'redo-visual', 'data-run="' + e(item.id) + '" aria-label="gpt-6.3-astra로 디자인·에셋 다시 만들기: ' + e(stages.map((node) => VISUAL_TITLES[node.id] ?? node.id).join(', ')) + '은(는) ' + e(stages[0].fallback.to) + '로 만들어졌습니다"', 'small');
 }
 export function redoVisualInput(item) {
   const by = redoVisualStages(item)[0]?.fallback?.to ?? '다른 에이전트';
   return { template: 'improve', kind: 'design', projectId: item.projectId, parentRunId: item.id, requestId: 'redo-visual.' + item.id,
-    goal: '이전 실행에서 이미지 생성 도구가 없는 ' + by + '로 만든 디자인·에셋을 codex(gpt-6.2-sol)의 이미지 도구로 다시 만듭니다. 화면 구조·기능·저장 데이터는 그대로 두고, 실제 앱 화면의 전후를 같은 조건으로 비교합니다.',
+    goal: '이전 실행에서 이미지 생성 도구가 없는 ' + by + '로 만든 디자인·에셋을 codex(gpt-6.3-astra)의 이미지 도구로 다시 만듭니다. 화면 구조·기능·저장 데이터는 그대로 두고, 실제 앱 화면의 전후를 같은 조건으로 비교합니다.',
     assignments: { design: { agent: 'codex' }, assets: { agent: 'codex' } }, ...(item.profile ? { profile: item.profile } : {}) };
 }

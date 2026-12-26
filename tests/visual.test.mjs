@@ -19,7 +19,7 @@ const codexTree = { ...skillTree(HOME + '/.codex/skills', ['sprite-gen', 'pixel-
 const names = (list) => list.map((item) => item.name);
 
 test('model ids and efforts are validated; empty clears', () => {
-  assert.equal(normalizeModel('gpt-6.2-sol'), 'gpt-6.2-sol');
+  assert.equal(normalizeModel('gpt-6.3-astra'), 'gpt-6.3-astra');
   assert.equal(normalizeModel(''), undefined);
   for (const bad of ['gpt 6', 'x;rm', '-m', 'a'.repeat(80), 'model$(id)']) assert.throws(() => normalizeModel(bad), /모델/, bad);
   assert.deepEqual(EFFORTS, ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
@@ -28,9 +28,9 @@ test('model ids and efforts are validated; empty clears', () => {
   assert.throws(() => normalizeEffort('extreme'), /추론/);
 });
 
-test('design and assets default to gpt-6.2-sol high on codex; explicit fields win; other stages use the agent default', () => {
-  assert.deepEqual(VISUAL_DEFAULT, { model: 'gpt-6.2-sol', effort: 'high' });
-  assert.deepEqual(launchSettings({ id: 'design' }, 'codex'), { model: 'gpt-6.2-sol', effort: 'high', source: 'default' });
+test('design and assets default to gpt-6.3-astra high on codex; explicit fields win; other stages use the agent default', () => {
+  assert.deepEqual(VISUAL_DEFAULT, { model: 'gpt-6.3-astra', effort: 'high' });
+  assert.deepEqual(launchSettings({ id: 'design' }, 'codex'), { model: 'gpt-6.3-astra', effort: 'high', source: 'default' });
   assert.deepEqual(launchSettings({ id: 'assets', model: 'gpt-6.1-terra' }, 'codex'), { model: 'gpt-6.1-terra', effort: 'high', source: 'stage' });
   assert.equal(launchSettings({ id: 'design' }, 'claude'), null);
   assert.equal(launchSettings({ id: 'build' }, 'codex'), null);
@@ -38,9 +38,9 @@ test('design and assets default to gpt-6.2-sol high on codex; explicit fields wi
 });
 
 test('the agent command gets model flags right after the agent binary, or is left alone with a reason', () => {
-  const codex = { model: 'gpt-6.2-sol', effort: 'high' };
-  assert.deepEqual(applyModelToCommand('codex', 'codex', codex), { command: 'codex -m gpt-6.2-sol -c model_reasoning_effort=high' });
-  assert.deepEqual(applyModelToCommand("'/opt/bin/codex' --yolo", 'codex', codex), { command: "'/opt/bin/codex' -m gpt-6.2-sol -c model_reasoning_effort=high --yolo" });
+  const codex = { model: 'gpt-6.3-astra', effort: 'high' };
+  assert.deepEqual(applyModelToCommand('codex', 'codex', codex), { command: 'codex -m gpt-6.3-astra -c model_reasoning_effort=high' });
+  assert.deepEqual(applyModelToCommand("'/opt/bin/codex' --yolo", 'codex', codex), { command: "'/opt/bin/codex' -m gpt-6.3-astra -c model_reasoning_effort=high --yolo" });
   assert.deepEqual(applyModelToCommand("claude --plugin-dir '/a b/x' --dangerously-skip-permissions", 'claude', { model: 'claude-opus-5-5', effort: 'high' }),
     { command: "claude --model claude-opus-5-5 --effort high --plugin-dir '/a b/x' --dangerously-skip-permissions" });
   assert.match(applyModelToCommand('codex -m other', 'codex', codex).reason, /이미/);
@@ -54,13 +54,13 @@ test('a launch override is consumed once by the matching hook event and reports 
   let clock = 0;
   const overrides = createLaunchOverrides({ now: () => clock });
   const next = (event) => ({ continued: event });
-  const pending = overrides.expect({ workspaceId: 'w1', agent: 'codex', settings: { model: 'gpt-6.2-sol', effort: 'high' } });
+  const pending = overrides.expect({ workspaceId: 'w1', agent: 'codex', settings: { model: 'gpt-6.3-astra', effort: 'high' } });
   assert.equal(overrides.handle({ agent: 'claude', workspaceId: 'w1', command: 'claude', env: {} }, next), undefined, 'other agents pass');
   const result = overrides.handle({ agent: 'codex', workspaceId: 'w1', command: 'codex', env: {} }, next);
-  assert.equal(result.continued.command, 'codex -m gpt-6.2-sol -c model_reasoning_effort=high');
-  assert.deepEqual(pending.result(), { applied: true, model: 'gpt-6.2-sol', effort: 'high' });
+  assert.equal(result.continued.command, 'codex -m gpt-6.3-astra -c model_reasoning_effort=high');
+  assert.deepEqual(pending.result(), { applied: true, model: 'gpt-6.3-astra', effort: 'high' });
   assert.equal(overrides.handle({ agent: 'codex', workspaceId: 'w1', command: 'codex', env: {} }, next), undefined, 'consumed once');
-  const missed = overrides.expect({ workspaceId: 'w1', agent: 'codex', settings: { model: 'gpt-6.2-sol' } });
+  const missed = overrides.expect({ workspaceId: 'w1', agent: 'codex', settings: { model: 'gpt-6.3-astra' } });
   clock = 60_000;
   assert.equal(overrides.handle({ agent: 'codex', workspaceId: 'w1', command: 'codex', env: {} }, next), undefined, 'expired');
   assert.equal(missed.result().applied, false);
@@ -131,7 +131,7 @@ test('the advisor combines skills, art direction and launch settings and never t
   const record = await advisor.advise({ run: { goal: '도트 RPG', workspacePath: '/w', nodes: [] }, node: { id: 'assets' }, job: { phase: 'work', agent: 'codex' } });
   assert.equal(record.art.pixel, true);
   assert.equal(record.skills[0].name, 'pixel-art-studio');
-  assert.deepEqual(record.launch, { model: 'gpt-6.2-sol', effort: 'high', source: 'default' });
+  assert.deepEqual(record.launch, { model: 'gpt-6.3-astra', effort: 'high', source: 'default' });
   assert.equal(await advisor.advise({ run: { goal: '', nodes: [] }, node: { id: 'build' }, job: { phase: 'work', agent: 'codex' } }), null);
   const broken = createVisualAdvisor({ home: HOME, io: { readdir: async () => { throw new Error('boom'); }, readHead: async () => '' } });
   const fallback = await broken.advise({ run: { goal: '', workspacePath: '/w', nodes: [] }, node: { id: 'design' }, job: { phase: 'work', agent: 'codex' } });
@@ -158,14 +158,14 @@ test('the hook matches Orca\'s internal worktree id (<repo-id>::<path>) to the p
   const lines = [];
   const overrides = createLaunchOverrides({ log: (line) => lines.push(line) });
   const next = (event) => event;
-  const pending = overrides.expect({ workspaceId: 'identity:wt2:local:dc84a59d', workspacePath: '/Users/t/orca/workspaces/app/neon-4f26', agent: 'codex', settings: { model: 'gpt-6.2-sol', effort: 'high' } });
+  const pending = overrides.expect({ workspaceId: 'identity:wt2:local:dc84a59d', workspacePath: '/Users/t/orca/workspaces/app/neon-4f26', agent: 'codex', settings: { model: 'gpt-6.3-astra', effort: 'high' } });
   overrides.handle({ agent: 'codex', workspaceId: 'f466a314::/Users/t/other', command: 'codex', env: {} }, next);
   const applied = overrides.handle({ agent: 'codex', workspaceId: 'f466a314::/Users/t/orca/workspaces/app/neon-4f26', command: 'codex', env: {} }, next);
-  assert.equal(applied.command, 'codex -m gpt-6.2-sol -c model_reasoning_effort=high');
+  assert.equal(applied.command, 'codex -m gpt-6.3-astra -c model_reasoning_effort=high');
   assert.equal(pending.result().applied, true);
   assert.equal(lines.length, 2);
   assert.match(lines[0], /codex.*f466a314::\/Users\/t\/other.*일치하는 대기 실행 없음/);
-  assert.match(lines[1], /적용.*-m gpt-6\.2-sol/);
+  assert.match(lines[1], /적용.*-m gpt-6\.3-astra/);
 });
 
 test('a launch whose hook saw only other workspaces reports the ids it saw', () => {

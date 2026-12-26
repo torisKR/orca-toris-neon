@@ -1873,7 +1873,7 @@ function hookedHarness({ hook = true, command = (agent) => agent, visual } = {})
   const h = harness({
     launchOverrides: overrides,
     visualAdvisor: visual ?? { advise: async ({ node }) => node.id === 'design' ? { stage: 'design', art: { pixel: true, source: 'goal' },
-      skills: [{ name: 'pixel-art-studio', why: 'HUD·메뉴 UI 킷 시안', description: 'Creates pixel art.' }], launch: { model: 'gpt-6.2-sol', effort: 'high', source: 'default' } } : null },
+      skills: [{ name: 'pixel-art-studio', why: 'HUD·메뉴 UI 킷 시안', description: 'Creates pixel art.' }], launch: { model: 'gpt-6.3-astra', effort: 'high', source: 'default' } } : null },
     host: async (name, input) => {
       if (name !== 'agent.launch') return undefined;
       // Orca's hook events carry its internal worktree id, not the plugin's workspace id.
@@ -1886,16 +1886,16 @@ function hookedHarness({ hook = true, command = (agent) => agent, visual } = {})
 }
 const designStage = [{ id: 'design', title: '화면·상호작용 설계', deps: [], write: false }];
 
-test('a codex design stage launches through the host API without a model and Orca\'s launch hook adds gpt-6.2-sol high', async () => {
+test('a codex design stage launches through the host API without a model and Orca\'s launch hook adds gpt-6.3-astra high', async () => {
   const { h, spawned } = hookedHarness();
   await h.create(designStage, { assignments: { design: { agent: 'codex' } } });
   await h.start();
   assert.deepEqual(Object.keys(launchCalls(h)[0].input).sort(), ['agent', 'workspaceId']);
-  assert.deepEqual(spawned, ['codex -m gpt-6.2-sol -c model_reasoning_effort=high']);
+  assert.deepEqual(spawned, ['codex -m gpt-6.3-astra -c model_reasoning_effort=high']);
   const job = h.currentJob();
-  assert.deepEqual(job.launchSettings, { model: 'gpt-6.2-sol', effort: 'high', source: 'default', applied: true });
+  assert.deepEqual(job.launchSettings, { model: 'gpt-6.3-astra', effort: 'high', source: 'default', applied: true });
   assert.deepEqual(h.getRun().nodes[0].launchSettings, job.launchSettings);
-  assert.match(h.getRun().events.map((event) => event.summary).join('\n'), /gpt-6\.2-sol/);
+  assert.match(h.getRun().events.map((event) => event.summary).join('\n'), /gpt-6\.3-astra/);
   assert.match(sendCalls(h)[0].input.text, /pixel-art-studio/);
   assert.match(sendCalls(h)[0].input.text, /실제 이미지 파일/);
   assert.equal(h.getRun().nodes[0].visualShortlist.skills[0].name, 'pixel-art-studio');
@@ -1928,8 +1928,8 @@ test('assignments accept a model and effort per stage, reject unsafe values and 
   const h = harness();
   await h.create();
   const runId = h.getRun().id;
-  const set = await h.runtime.handlers['runs.updateAssignments']({ runId, assignments: { build: { model: 'gpt-6.2-sol', effort: 'xhigh' } } });
-  assert.deepEqual([set.nodes[0].model, set.nodes[0].effort], ['gpt-6.2-sol', 'xhigh']);
+  const set = await h.runtime.handlers['runs.updateAssignments']({ runId, assignments: { build: { model: 'gpt-6.3-astra', effort: 'xhigh' } } });
+  assert.deepEqual([set.nodes[0].model, set.nodes[0].effort], ['gpt-6.3-astra', 'xhigh']);
   const before = h.runtime.getState();
   for (const bad of [{ model: 'x; rm' }, { effort: 'extreme' }]) {
     await assert.rejects(h.runtime.handlers['runs.updateAssignments']({ runId, assignments: { build: bad } }), /모델|추론/);
@@ -1939,7 +1939,7 @@ test('assignments accept a model and effort per stage, reject unsafe values and 
   assert.equal(Object.hasOwn(cleared.nodes[0], 'model'), false);
   assert.equal(Object.hasOwn(cleared.nodes[0], 'effort'), false);
   const state = await h.runtime.handlers['state.get']();
-  assert.deepEqual(state.launchOptions.visualDefault, { model: 'gpt-6.2-sol', effort: 'high' });
+  assert.deepEqual(state.launchOptions.visualDefault, { model: 'gpt-6.3-astra', effort: 'high' });
 });
 
 
@@ -3267,20 +3267,33 @@ test('여기까지만 skips the not-started release stages through the handler, 
   await assert.rejects(h.runtime.handlers['runs.skipRelease']({ runId }), (error) => error.code === 'conflict');
 });
 
-test('a balanced run launches build work on claude opus high and its review on the other family, both through the hook', async () => {
-  // Arrange
+test('balanced work launches Astra first and Claude reviews through the hook', async () => {
   const { h, spawned } = hookedHarness();
   await h.create(undefined, { profile: 'balanced' });
+  await h.start();
+  assert.equal(h.currentJob().launchSettings.applied, true);
+  h.report();
+  await h.done();
+
+  assert.deepEqual(spawned, ['codex -m gpt-6.3-astra -c model_reasoning_effort=high', 'claude --model claude-sonnet-5-5 --effort high']);
+  assert.equal(h.currentJob().phase, 'review');
+  assert.equal(h.currentJob().launchSettings.applied, true);
+});
+
+test('an explicit Claude assignment launches build work on opus high and its review on the other family, both through the hook', async () => {
+  // Arrange
+  const { h, spawned } = hookedHarness();
+  await h.create(undefined, { profile: 'balanced', assignments: { build: { agent: 'claude' } } });
 
   // Act
   await h.start();
   h.report(undefined, { parallel: { modules: [{ name: '앱', by: 'main' }], note: '모듈이 하나뿐' } }); await h.done();
 
   // Assert
-  assert.deepEqual(spawned, ['claude --model claude-opus-5-5 --effort high', 'codex -m gpt-6.2-sol -c model_reasoning_effort=high']);
+  assert.deepEqual(spawned, ['claude --model claude-opus-5-5 --effort high', 'codex -m gpt-6.3-astra -c model_reasoning_effort=high']);
   assert.match(sendCalls(h)[0].input.text + (h.briefs ? [...h.briefs.values()].join('') : ''), /서브에이전트|brief\.md/);
   assert.equal(h.currentJob().phase, 'review');
-  assert.deepEqual(h.currentJob().launchSettings, { model: 'gpt-6.2-sol', effort: 'high', source: 'profile', profile: 'balanced', applied: true });
+  assert.deepEqual(h.currentJob().launchSettings, { model: 'gpt-6.3-astra', effort: 'high', source: 'profile', profile: 'balanced', applied: true });
 });
 
 test('the person can put an avoided agent back: stages not yet started return to it, and only an avoided agent is accepted', async () => {

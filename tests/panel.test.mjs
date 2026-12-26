@@ -806,17 +806,17 @@ function visualRun() {
   const run=workflow();
   run.nodes[1]={...run.nodes[1],id:'design',title:'Design',agent:'codex',reviewer:'claude',status:'pending',
     visualShortlist:{stage:'design',art:{pixel:true,source:'goal'},skills:[{name:'pixel-art-studio',why:'HUD·메뉴 UI 킷 시안'},{name:'codex image_gen',why:'화면 시안 이미지',builtin:true}]},
-    launchSettings:{model:'gpt-6.2-sol',effort:'high',source:'default',applied:false,reason:'Orca의 agent.launch.before hook이 실행되지 않아 모델을 지정하지 못했습니다.'}};
+    launchSettings:{model:'gpt-6.3-astra',effort:'high',source:'default',applied:false,reason:'Orca의 agent.launch.before hook이 실행되지 않아 모델을 지정하지 못했습니다.'}};
   return run;
 }
-const launchOptions={efforts:['low','medium','high','xhigh','max','ultra'],visualStages:['design','assets'],visualDefault:{model:'gpt-6.2-sol',effort:'high'}};
+const launchOptions={efforts:['low','medium','high','xhigh','max','ultra'],visualStages:['design','assets'],visualDefault:{model:'gpt-6.3-astra',effort:'high'}};
 
 test('the assignment row shows the stage model and effort, editable on codex, with the visual default as placeholder',async()=>{
   const state=baseState();state.runs=[visualRun()];state.launchOptions=launchOptions;
   const h=await harness({state});
   await h.click({action:'open-run',run:'run-1'});
   const html=h.app.innerHTML;
-  assert.match(html,/<input class="field" name="design\.model"[^>]*placeholder="gpt-6\.2-sol"/);
+  assert.match(html,/<input class="field" name="design\.model"[^>]*placeholder="gpt-6\.3-astra"/);
   assert.match(html,/<select class="field" name="design\.effort"/);
   assert.doesNotMatch(html,/name="design\.model"[^>]*disabled/);
   await h.click({action:'tab',tab:'agents'}); // the full assignment table
@@ -832,7 +832,7 @@ test('the inspector lists the visual skills and says whether the model was appli
   assert.match(html,/시각 스킬/);
   assert.match(html,/pixel-art-studio/);
   assert.match(html,/픽셀 아트/);
-  assert.match(html,/gpt-6\.2-sol · high/);
+  assert.match(html,/gpt-6\.3-astra · high/);
   assert.match(html,/적용하지 못했/);
 });
 
@@ -1274,8 +1274,8 @@ test('leaving the agents to the profile sends no assignments and the chosen prof
   // Arrange
   const state=baseState();const run=workflow();
   run.profile='balanced';
-  run.launchPlan={research:{work:{agent:'claude',model:'claude-sonnet-5-5',effort:'medium',source:'profile',why:'프로필 균형'},review:{agent:'codex',model:'gpt-6.2-sol',effort:'medium',source:'profile',why:'프로필 균형 · 교차 검토'}},
-    build:{work:{agent:'claude',model:'claude-opus-5-5',effort:'xhigh',source:'stage',why:'단계 지정'},review:{agent:'codex',model:'gpt-6.2-sol',effort:'high',source:'profile',why:'프로필 균형 · 교차 검토'}}};
+  run.launchPlan={research:{work:{agent:'claude',model:'claude-sonnet-5-5',effort:'medium',source:'profile',why:'프로필 균형'},review:{agent:'codex',model:'gpt-6.3-astra',effort:'medium',source:'profile',why:'프로필 균형 · 교차 검토'}},
+    build:{work:{agent:'claude',model:'claude-opus-5-5',effort:'xhigh',source:'stage',why:'단계 지정'},review:{agent:'codex',model:'gpt-6.3-astra',effort:'high',source:'profile',why:'프로필 균형 · 교차 검토'}}};
   state.runs=[run];
   const h=await harness({state});
 

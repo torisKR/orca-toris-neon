@@ -4,7 +4,7 @@
  * run card) wins field by field for its work phase. Runs from before profiles keep the old rule:
  * only a Codex design or assets stage gets the visual default (src/visual.mjs).
  */
-import { launchSettings, VISUAL_STAGES } from './visual.mjs';
+import { DEFAULT_CODEX_MODEL, launchSettings, VISUAL_STAGES } from './visual.mjs';
 
 export const PROFILES = Object.freeze(['fast', 'balanced', 'saver']);
 export const DEFAULT_PROFILE = 'balanced';
@@ -12,7 +12,7 @@ export const PROFILE_NAMES = Object.freeze({ fast: '빠르게', balanced: '균�
 // Valid ids per agent family; normalizeModel's rules still apply to anything a person types.
 const MODELS = {
   claude: { top: 'claude-opus-5-5', mid: 'claude-sonnet-5-5', low: 'claude-haiku-5-5' },
-  codex: { top: 'gpt-6.2-sol', mid: 'gpt-6.2-sol', low: 'gpt-6.2-sol' },
+  codex: { top: DEFAULT_CODEX_MODEL, mid: DEFAULT_CODEX_MODEL, low: DEFAULT_CODEX_MODEL },
 };
 const OTHER = { claude: 'codex', codex: 'claude' };
 // Which family a model id belongs to, after any provider/ prefix; an id of no known family (a person's own) fits any agent.
@@ -46,8 +46,6 @@ export async function defaultProfileOf(settings) {
   return { profile: DEFAULT_PROFILE, warning: '기본 프로필 설정값 "' + String(value).slice(0, 40) + '"은(는) ' + PROFILES.join('·') + '이 아니어서 균형으로 만들었습니다.' };
 }
 
-const workAgent = (stage) => IMAGE.has(stage) ? 'codex' : 'claude';
-const reviewAgent = (profile, stage) => profile === 'saver' ? 'claude' : OTHER[workAgent(stage)];
 
 function workSpec(profile, node) {
   if (profile === 'fast' || IMAGE.has(node.id)) return { tier: 'top', effort: 'high' };
@@ -65,9 +63,9 @@ function reviewSpec(profile, node) {
 /** Template stages without an agent get the profile's worker and (cross-family) reviewer. */
 export function profileAssignments(nodes, profile, assignments = {}) {
   return nodes.map((node) => {
-    const agent = node.agent ?? workAgent(node.id);
+    const agent = node.agent ?? 'codex';
     const worker = assignments[node.id]?.agent ?? agent; // a person's worker choice keeps the review cross-family
-    const reviewer = node.reviewer ?? (profile === 'saver' ? 'claude' : OTHER[worker] ?? reviewAgent(profile, node.id));
+    const reviewer = node.reviewer ?? (profile === 'saver' ? 'claude' : OTHER[worker] ?? 'claude');
     return { ...node, agent, reviewer };
   });
 }

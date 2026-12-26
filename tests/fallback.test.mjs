@@ -111,14 +111,14 @@ test('a stage whose work is done and waiting for review keeps its maker and is n
 });
 
 test('every automatic agent change drops a model id of the old family, keeps the effort and records it; a restore brings it back', async () => {
-  // Arrange: a codex build on gpt-6.2-sol that failed twice on codex (the live defect), and one moved off a stuck codex
-  const build = node('build', { status: 'blocked', attempts: 3, model: 'gpt-6.2-sol', effort: 'high', failureReason: '턴 오류' });
+  // Arrange: a codex build on gpt-6.3-astra that failed twice on codex (the live defect), and one moved off a stuck codex
+  const build = node('build', { status: 'blocked', attempts: 3, model: 'gpt-6.3-astra', effort: 'high', failureReason: '턴 오류' });
   let stored = run([build], { maxAttempts: 3, autonomy: { retries: { build: 2 }, total: 2, streak: { build: { agent: 'codex', field: 'agent', count: 2 } } } });
   const events = [];
   const supervisor = createSupervisor({ getRun: () => structuredClone(stored), replaceRun: (next) => { stored = next; },
     retryStage: async (next, nodeId) => { const item = next.nodes.find((entry) => entry.id === nodeId); item.status = 'pending'; return next; },
     appendEvent: (_run, text) => events.push(text), notify: () => {}, now: () => Date.parse(AT), allJobs: () => [] });
-  const moved = run([node('assets', { model: 'gpt-6.2-sol', effort: 'xhigh' })]);
+  const moved = run([node('assets', { model: 'gpt-6.3-astra', effort: 'xhigh' })]);
 
   // Act
   await supervisor.supervise('r');
@@ -129,16 +129,16 @@ test('every automatic agent change drops a model id of the old family, keeps the
   // Assert
   const switched = stored.nodes[0];
   assert.deepEqual([switched.agent, switched.model, switched.effort], ['claude', undefined, 'high']);
-  assert.deepEqual(switched.original, { agent: 'codex', model: 'gpt-6.2-sol' });
+  assert.deepEqual(switched.original, { agent: 'codex', model: 'gpt-6.3-astra' });
   assert.match(events.join('\n'), /codex → claude/);
-  assert.match(events.join('\n'), /gpt-6\.2-sol/);
-  assert.deepEqual([afterMove.agent, afterMove.model, afterMove.effort, afterMove.original], ['claude', undefined, 'xhigh', { agent: 'codex', model: 'gpt-6.2-sol' }]);
-  assert.deepEqual([moved.nodes[0].agent, moved.nodes[0].model, moved.nodes[0].original], ['codex', 'gpt-6.2-sol', undefined]);
+  assert.match(events.join('\n'), /gpt-6\.3-astra/);
+  assert.deepEqual([afterMove.agent, afterMove.model, afterMove.effort, afterMove.original], ['claude', undefined, 'xhigh', { agent: 'codex', model: 'gpt-6.3-astra' }]);
+  assert.deepEqual([moved.nodes[0].agent, moved.nodes[0].model, moved.nodes[0].original], ['codex', 'gpt-6.3-astra', undefined]);
 });
 
 test('the run\'s fallback record lists each model id set aside, and a person\'s own model replaces the remembered one', () => {
   // Arrange
-  const subject = run([node('assets', { model: 'gpt-6.2-sol' }), node('design')]);
+  const subject = run([node('assets', { model: 'gpt-6.3-astra' }), node('design')]);
 
   // Act
   moveAway(subject, 'codex', 'claude', { at: AT, reason: REASON });
@@ -148,7 +148,7 @@ test('the run\'s fallback record lists each model id set aside, and a person\'s 
   restoreAgent(subject, 'codex', { at: LATER });
 
   // Assert
-  assert.deepEqual(movedRecord.droppedModels, { assets: 'gpt-6.2-sol' });
+  assert.deepEqual(movedRecord.droppedModels, { assets: 'gpt-6.3-astra' });
   assert.deepEqual(chosen, { agent: 'codex' }, 'the person chose a model for the fallback agent');
   assert.deepEqual([subject.nodes[0].agent, subject.nodes[0].model, subject.nodes[0].original], ['codex', undefined, undefined], 'codex cannot run the claude id; nothing stale is kept');
   assert.deepEqual(subject.fallbacks.at(-1).droppedModels, { assets: 'claude-opus-5-5' });

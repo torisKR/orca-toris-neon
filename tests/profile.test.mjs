@@ -11,7 +11,7 @@ const deps = (extra = {}) => ({
   inspectRepository: async () => ({ hasCommit: true }), readPlayApp: async () => null, ...extra,
 });
 function runWith(profile, scope = 'release', assignments = {}) {
-  const nodes = profileAssignments(templateGraph('new-app'), profile);
+  const nodes = profileAssignments(templateGraph('new-app'), profile, assignments);
   const run = createRun({ id: 'run-p', goal: '게임', now: NOW, nodes, assignments });
   return { ...run, profile, scope };
 }
@@ -32,16 +32,16 @@ test('profiles are fast, balanced and saver; the default comes from the plugin s
   assert.equal(await readDefaultProfile(undefined), 'balanced');
 });
 
-test('balanced: build and test on opus high, documents on sonnet medium, design and assets on codex gpt-6.2-sol high', () => {
+test('balanced: Astra works at high effort for build, test and visuals, medium for documents', () => {
   // Arrange
   const run = runWith('balanced');
 
   // Act + Assert
-  for (const id of ['build', 'test']) assert.deepEqual(pick(launch(run, id, 'work')), { model: 'claude-opus-5-5', effort: 'high', source: 'profile' });
-  for (const id of ['research', 'brief', 'policy', 'listing']) assert.deepEqual(pick(launch(run, id, 'work')), { model: 'claude-sonnet-5-5', effort: 'medium', source: 'profile' });
+  for (const id of ['build', 'test']) assert.deepEqual(pick(launch(run, id, 'work')), { model: 'gpt-6.3-astra', effort: 'high', source: 'profile' });
+  for (const id of ['research', 'brief', 'policy', 'listing']) assert.deepEqual(pick(launch(run, id, 'work')), { model: 'gpt-6.3-astra', effort: 'medium', source: 'profile' });
   for (const id of ['design', 'assets']) {
     assert.equal(nodeOf(run, id).agent, 'codex');
-    assert.deepEqual(pick(launch(run, id, 'work')), { model: 'gpt-6.2-sol', effort: 'high', source: 'profile' });
+    assert.deepEqual(pick(launch(run, id, 'work')), { model: 'gpt-6.3-astra', effort: 'high', source: 'profile' });
   }
 });
 
@@ -50,13 +50,13 @@ test('balanced reviews go to the other agent family than the worker, with that f
   const run = runWith('balanced');
 
   // Act + Assert
-  assert.equal(nodeOf(run, 'build').reviewer, 'codex');
-  assert.equal(launch(run, 'build', 'review').model, 'gpt-6.2-sol');
+  assert.equal(nodeOf(run, 'build').reviewer, 'claude');
+  assert.equal(launch(run, 'build', 'review').model, 'claude-sonnet-5-5');
   assert.equal(nodeOf(run, 'design').reviewer, 'claude');
   assert.equal(launch(run, 'design', 'review').model, 'claude-sonnet-5-5');
-  // codex unusable: the fallback moved the reviewer to claude, which reviews on sonnet
-  nodeOf(run, 'build').reviewer = 'claude';
-  assert.equal(launch(run, 'build', 'review').model, 'claude-sonnet-5-5');
+  // Claude unavailable: the replacement reviewer gets the Codex model.
+  nodeOf(run, 'build').reviewer = 'codex';
+  assert.equal(launch(run, 'build', 'review').model, 'gpt-6.3-astra');
 });
 
 test('saver: build work effort medium, reviews on claude haiku or sonnet for build and test, and no fan-out', () => {
@@ -64,7 +64,7 @@ test('saver: build work effort medium, reviews on claude haiku or sonnet for bui
   const run = runWith('saver');
 
   // Act + Assert
-  assert.deepEqual(pick(launch(run, 'build', 'work')), { model: 'claude-opus-5-5', effort: 'medium', source: 'profile' });
+  assert.deepEqual(pick(launch(run, 'build', 'work')), { model: 'gpt-6.3-astra', effort: 'medium', source: 'profile' });
   assert.equal(nodeOf(run, 'build').reviewer, 'claude');
   assert.equal(launch(run, 'build', 'review').model, 'claude-sonnet-5-5');
   assert.equal(launch(run, 'test', 'review').model, 'claude-sonnet-5-5');
@@ -77,9 +77,9 @@ test('fast: top models everywhere and the largest fan-out; balanced fans out to 
   const fast = runWith('fast');
 
   // Act + Assert
-  for (const id of ['research', 'brief', 'build', 'test']) assert.equal(launch(fast, id, 'work').model, 'claude-opus-5-5');
+  for (const id of ['research', 'brief', 'build', 'test']) assert.equal(launch(fast, id, 'work').model, 'gpt-6.3-astra');
   assert.equal(launch(fast, 'design', 'review').model, 'claude-opus-5-5');
-  assert.equal(launch(fast, 'build', 'review').model, 'gpt-6.2-sol');
+  assert.equal(launch(fast, 'build', 'review').model, 'claude-opus-5-5');
   assert.equal(fanoutOf(fast), 5);
   assert.equal(fanoutOf(runWith('balanced')), 3);
   assert.equal(fanoutOf({ nodes: [] }), 0, 'a run from before profiles never fans out');
@@ -88,23 +88,24 @@ test('fast: top models everywhere and the largest fan-out; balanced fans out to 
 test('an explicit stage model or effort wins over the profile field by field for its work phase', () => {
   // Arrange
   const run = runWith('balanced');
-  Object.assign(nodeOf(run, 'build'), { model: 'claude-sonnet-5-5' });
+  Object.assign(nodeOf(run, 'build'), { model: 'gpt-6.2-sol' });
 
   // Act
   const work = launch(run, 'build', 'work');
 
   // Assert
-  assert.deepEqual(pick(work), { model: 'claude-sonnet-5-5', effort: 'high', source: 'stage' });
+  assert.deepEqual(pick(work), { model: 'gpt-6.2-sol', effort: 'high', source: 'stage' });
   assert.equal(launch(run, 'build', 'review').source, 'profile');
 });
 
 test('an explicit agent assignment wins over the profile and gets that family\'s model', () => {
   // Arrange
-  const run = runWith('balanced', 'release', { build: { agent: 'codex' }, test: { reviewer: 'cursor' } });
+  const run = runWith('balanced', 'release', { build: { agent: 'claude' }, test: { reviewer: 'cursor' } });
 
   // Act + Assert
-  assert.equal(nodeOf(run, 'build').agent, 'codex');
-  assert.equal(launch(run, 'build', 'work').model, 'gpt-6.2-sol');
+  assert.equal(nodeOf(run, 'build').agent, 'claude');
+  assert.equal(launch(run, 'build', 'work').model, 'claude-opus-5-5');
+  assert.equal(nodeOf(run, 'build').reviewer, 'codex');
   assert.equal(launch(run, 'test', 'review'), null, 'an agent the profile has no model for runs on its own default');
 });
 
@@ -112,7 +113,7 @@ test('a run from before profiles keeps its old launch settings: only codex desig
   const run = createRun({ id: 'old', goal: 'x', now: NOW, nodes: templateGraph('new-app') });
   assert.equal(launch(run, 'build', 'work'), null);
   assert.equal(launch(run, 'build', 'review'), null);
-  assert.deepEqual(pick(launch(run, 'design', 'work')), { model: 'gpt-6.2-sol', effort: 'high', source: 'default' });
+  assert.deepEqual(pick(launch(run, 'design', 'work')), { model: 'gpt-6.3-astra', effort: 'high', source: 'default' });
 });
 
 test('the launch plan shows per stage and phase the agent, model, effort and why', () => {
@@ -124,8 +125,8 @@ test('the launch plan shows per stage and phase the agent, model, effort and why
   const plan = launchPlan(run);
 
   // Assert
-  assert.deepEqual(plan.build.work, { agent: 'claude', model: 'claude-opus-5-5', effort: 'xhigh', source: 'stage', why: '단계 지정' });
-  assert.deepEqual(plan.build.review, { agent: 'codex', model: 'gpt-6.2-sol', effort: 'high', source: 'profile', why: '프로필 균형 · 교차 검토' });
+  assert.deepEqual(plan.build.work, { agent: 'codex', model: 'gpt-6.3-astra', effort: 'xhigh', source: 'stage', why: '단계 지정' });
+  assert.deepEqual(plan.build.review, { agent: 'claude', model: 'claude-sonnet-5-5', effort: 'high', source: 'profile', why: '프로필 균형 · 교차 검토' });
   assert.equal(plan.research.review.why, '프로필 균형 · 교차 검토');
 });
 
@@ -139,7 +140,7 @@ test('runs.create plans the profile: explicit, else the setting; template stages
   assert.equal(chosen.extra.profile, 'fast');
   assert.equal(fallback.extra.profile, 'saver');
   assert.equal(improve.extra.profile, 'balanced');
-  assert.equal(chosen.nodes.find((node) => node.id === 'build').agent, 'claude');
+  assert.equal(chosen.nodes.find((node) => node.id === 'build').agent, 'codex');
   await assert.rejects(planRunInput({ goal: '게임', projectId: 'p1', profile: 'turbo' }, deps()), /프로필/);
 });
 
@@ -171,15 +172,15 @@ test('a person\'s worker choice keeps the review cross-family, and a moved stage
 
   // Assert
   assert.equal(plan.nodes.find((node) => node.id === 'build').reviewer, 'claude');
-  assert.deepEqual(pick(launchSettings), { model: 'gpt-6.2-sol', effort: 'xhigh', source: 'stage' });
+  assert.deepEqual(pick(launchSettings), { model: 'gpt-6.3-astra', effort: 'xhigh', source: 'stage' });
 });
 
 test('a launch never hands an agent a model id of the other family; the stage effort stays', () => {
   // Arrange: autonomy moved a codex build with its codex model to claude without recording the move (the live defect)
   const run = runWith('balanced');
-  Object.assign(nodeOf(run, 'build'), { agent: 'claude', model: 'gpt-6.2-sol', effort: 'high' });
+  Object.assign(nodeOf(run, 'build'), { agent: 'claude', model: 'gpt-6.3-astra', effort: 'high' });
   const legacy = { ...createRun({ id: 'run-old', goal: '게임', now: NOW, nodes: templateGraph('new-app') }) };
-  Object.assign(nodeOf(legacy, 'build'), { agent: 'claude', model: 'gpt-6.2-sol', effort: 'high' });
+  Object.assign(nodeOf(legacy, 'build'), { agent: 'claude', model: 'gpt-6.3-astra', effort: 'high' });
   const custom = runWith('balanced');
   Object.assign(nodeOf(custom, 'build'), { agent: 'claude', model: 'my-local-model' });
 
@@ -187,6 +188,6 @@ test('a launch never hands an agent a model id of the other family; the stage ef
   assert.deepEqual(pick(launch(run, 'build', 'work')), { model: 'claude-opus-5-5', effort: 'high', source: 'stage' });
   assert.deepEqual(pick(launch(legacy, 'build', 'work')), { model: null, effort: 'high', source: 'stage' }, 'runs from before profiles too');
   assert.equal(launch(custom, 'build', 'work').model, 'my-local-model', 'an id of no known family is the person\'s to choose');
-  assert.deepEqual([modelFits('gpt-6.2-sol', 'codex'), modelFits('claude-opus-5-5', 'codex'), modelFits('gpt-6.2-sol', 'claude'), modelFits('sonnet', 'claude'), modelFits('openai/gpt-6.2-sol', 'claude')], [true, false, false, true, false]);
+  assert.deepEqual([modelFits('gpt-6.3-astra', 'codex'), modelFits('claude-opus-5-5', 'codex'), modelFits('gpt-6.3-astra', 'claude'), modelFits('sonnet', 'claude'), modelFits('openai/gpt-6.3-astra', 'claude')], [true, false, false, true, false]);
   assert.equal(modelFits('anthropic/claude-opus-5-5', 'opencode'), true, 'agents other than claude and codex choose their own ids');
 });

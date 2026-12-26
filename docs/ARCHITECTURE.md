@@ -196,7 +196,7 @@ Orca 1.4.260의 `agent.launch`에 `prompt`를 넘기면 호스트는 터미널�
 - **hook 경로**: Orca는 플러그인 실행을 포함해 명령이 있는 모든 에이전트 시작에서 `agent.launch.before`를 호출합니다(같은 파일의 `ZNn`, 세션 복원 제외). 반환한 `command`로 실행 명령을 바꾸므로, Orca가 관리하는 실행 환경·계정 선택·상태 보고는 그대로입니다.
 - **적용 방식**: 런타임은 `agent.launch` 직전에 `launchOverrides.expect({ workspaceId, agent, settings })`를 등록합니다. 훅 이벤트의 `workspaceId`는 Orca 내부 worktree id(`<repo-id>::<경로>`)이고 플러그인 id(`identity:wt2:…`)와 다르므로, 정확히 같은 id, identity 키, 또는 `::<작업 공간 경로>` 접미사로 같은 작업 공간인지 판단합니다. 훅은 10초 안에 오는 같은 작업 공간·에이전트의 실행 하나에만, 에이전트 실행 파일 바로 뒤에 `-m`/`-c model_reasoning_effort=`(Claude는 `--model`/`--effort`)를 넣습니다. 명령이 이미 모델을 지정하거나 실행 파일을 하나로 찾지 못하면 바꾸지 않습니다.
 - **기록**: 결과는 `job.launchSettings`와 `node.launchSettings`(`applied`, `reason`)와 실행 기록에 남습니다. 훅이 불릴 때마다 플러그인 로그에 `Toris Neon agent.launch.before: agent=… workspace=… → 적용: …` 또는 `일치하는 대기 실행 없음` 한 줄을 남깁니다. 작업 공간이 달라 적용하지 못하면 훅이 본 id를 이유에 적습니다. 훅은 `orca-plugin.json`의 `contributes.hooks`에 있어야 동작합니다.
-- **기본값**: design·assets 작업이 Codex면 `gpt-6.2-sol`·`high`입니다. 단계의 `model`(`^[a-z0-9][a-z0-9._-]{1,63}$`)과 `effort`(low, medium, high, xhigh, max, ultra)가 이를 대신합니다. 필드가 없는 기존 실행은 아직 시작하지 않은 단계부터 기본값을 씁니다.
+- **기본값**: design·assets 작업이 Codex면 `gpt-6.3-astra`·`high`입니다. 단계의 `model`(`^[a-z0-9][a-z0-9._-]{1,63}$`)과 `effort`(low, medium, high, xhigh, max, ultra)가 이를 대신합니다. 필드가 없는 기존 실행은 아직 시작하지 않은 단계부터 기본값을 씁니다.
 - **스킬 안내**: 에이전트별 스킬 폴더의 `SKILL.md` 머리말을 읽고, 픽셀 아트 판단(목표·보고서·프로젝트)과 단계 규칙으로 최대 6개를 골라 `job.visual`과 `node.visualShortlist`에 기록합니다. 지시에는 참고 자료로만 넣습니다. Codex에는 내장 `image_gen`도 후보로 넣습니다(`codex features list`: image_generation stable).
 
 ### 자율 진행 (`src/autonomy.mjs`)

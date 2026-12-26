@@ -22,6 +22,8 @@ Look at the machine before starting anything: `df -h /System/Volumes/Data`, `mem
 
 ## 2. Neon queue
 
+Use the Neon profile defaults (Codex GPT-6.3-Astra for work, Claude for review) unless the owner specifies another choice.
+
 Neon runs the stages, each with an independent reviewer, repairs failed tests, then merges through a pull request. Write the input to a file so quotes in the owner's words survive the shell:
 
 ```sh
@@ -57,7 +59,7 @@ Put the queue item id on your item: `orca bot item set <n> --status waiting --no
 Read that repository's `AGENTS.md`, and find the app's folder with `./toris list --json`. Then start one worker with the task spec from orca-team:
 
 ```sh
-orca orchestration worker-start --environment local --item <n> --agent claude \
+orca orchestration worker-start --environment local --item <n> --agent codex --model gpt-6.3-astra \
   --worktree "path:$HOME/projects/toris-game-studio" --task-title '<app>: <change>' --spec-file task.md
 ```
 

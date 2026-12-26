@@ -183,7 +183,9 @@ Orca의 `agent.launch`에 지시를 함께 넘기면, 에이전트가 터미널�
 
 ### 디자인과 에셋 단계
 
-화면·상호작용 설계(design)와 앱 에셋(assets) 단계를 Codex가 맡으면 기본으로 **gpt-6.2-sol · high**로 실행합니다. 배정 표의 **모델** 칸에서 단계별로 바꿀 수 있습니다(Codex 단계만, 비우면 기본값). 플러그인 API의 `agent.launch`에는 모델 옵션이 없어서 Orca의 `agent.launch.before` 훅이 실행 명령에 `-m <모델> -c model_reasoning_effort=<강도>`를 붙입니다. 훅이 동작하지 않으면 에이전트 기본 모델로 실행하고, 단계 상세와 실행 기록에 '적용하지 못했습니다'를 표시합니다.
+새 실행은 세 프로필 모두 Codex GPT-6.3-Astra가 작업하고 Claude가 검토합니다. 직접 지정한 담당자와 모델이 우선합니다.
+
+화면·상호작용 설계(design)와 앱 에셋(assets) 단계를 Codex가 맡으면 기본으로 **gpt-6.3-astra · high**로 실행합니다. 배정 표의 **모델** 칸에서 단계별로 바꿀 수 있습니다(Codex 단계만, 비우면 기본값). 플러그인 API의 `agent.launch`에는 모델 옵션이 없어서 Orca의 `agent.launch.before` 훅이 실행 명령에 `-m <모델> -c model_reasoning_effort=<강도>`를 붙입니다. 훅이 동작하지 않으면 에이전트 기본 모델로 실행하고, 단계 상세와 실행 기록에 '적용하지 못했습니다'를 표시합니다.
 
 두 단계에는 에이전트가 읽는 스킬 폴더(Codex: `~/.codex/skills`, `~/.agents/skills`, Claude: `~/.claude/skills`)에서 아트 방향에 맞는 스킬을 골라 지시에 넣습니다. 목표, 이전 보고서, 프로젝트(`project.godot`의 nearest 필터, `.aseprite` 파일)에서 픽셀 아트 게임으로 판단되면 pixel-art-studio, sprite-gen, pixelfx, picxel을 씁니다. 아니면 sprite-gen과 Codex 내장 이미지 생성을 쓰고, 화면 시안에는 imagegen-frontend-mobile을 씁니다. 에셋 단계는 실제 이미지 파일을 워크스페이스에 커밋해야 하고, 설계 단계는 시안 이미지를 결과 디렉터리에 저장해야 합니다. 도구나 키가 없으면 임시 도형으로 대신하지 않고 blocked로 보고합니다.
 

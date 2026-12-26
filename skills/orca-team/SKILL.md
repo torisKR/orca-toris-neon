@@ -17,12 +17,12 @@ The commands are in `orca skills get orchestration`: read it first. This adds wh
 
 | Work | First choice | Else |
 |---|---|---|
-| planning, UI and structure, specs, app code | claude | codex |
+| planning, UI and structure, specs, app code | codex | claude |
 | engine and rendering code, refactors, hard debugging | codex | claude |
 | images and game assets (`$imagegen`, `$sprite-gen`) | codex | antigravity |
 | review of a change | an agent that did not write it | |
 
-Claude never draws images itself. Pass `--model` and `--effort` only when the owner named them. When an agent is out of quota, give the role to the next one and say so.
+Claude never draws images itself. The owner's standing choice for new Orca workers is `--agent codex --model gpt-6.3-astra`. Keep explicit choices and use Claude for independent review of Codex work. Omit the Astra flag for other agents. Set effort only on request. When an agent is out of quota, give the role to the next one and say so.
 
 ## Limits
 

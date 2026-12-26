@@ -12,7 +12,8 @@ export const VISUAL_STAGES = ['design', 'assets'];
 // Stages whose brief lists installed skills found at launch; only VISUAL_STAGES get the image model.
 const SKILL_STAGES = [...VISUAL_STAGES, 'monetization'];
 const SCREEN_STAGES = ['reproduce', 'measure', 'test']; // these run the app and look at it
-export const VISUAL_DEFAULT = { model: 'gpt-6.2-sol', effort: 'high' };
+export const DEFAULT_CODEX_MODEL = 'gpt-6.3-astra';
+export const VISUAL_DEFAULT = { model: DEFAULT_CODEX_MODEL, effort: 'high' };
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/i;
 const SAFE_SKILL = /^[a-z0-9][a-z0-9._-]{1,63}$/;
